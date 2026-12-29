@@ -10,6 +10,7 @@
     "build:exe": "electron-builder --win",
     "sign": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sign.ps1",
     "build:signed": "npm run build:exe && npm run sign",
+    "ci": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci.ps1",
     "test": "node --test tests/nauvoo.test.mjs"
   },
   "build": {
