@@ -1,0 +1,35 @@
+$ErrorActionPreference = 'Stop'
+
+$subject = 'CN=Jorge Massi (NAUVOO Local)'
+$cert = Get-ChildItem -Path 'Cert:\CurrentUser\My' -CodeSigningCert |
+  Where-Object { $_.Subject -eq $subject } |
+  Sort-Object NotAfter -Descending |
+  Select-Object -First 1
+
+if (-not $cert) {
+  $cert = New-SelfSignedCertificate -Subject $subject -Type CodeSigningCert -CertStoreLocation 'Cert:\CurrentUser\My' -NotAfter (Get-Date).AddYears(5)
+  foreach ($storeName in @('Root', 'TrustedPublisher')) {
+    $store = New-Object System.Security.Cryptography.X509Certificates.X509Store($storeName, 'CurrentUser')
+    $store.Open('ReadWrite')
+    $store.Add($cert)
+    $store.Close()
+  }
+}
+
+$root = Split-Path -Parent $PSScriptRoot
+$targets = @(
+  (Join-Path $root 'dist\win-unpacked\NAUVOO.exe'),
+  (Join-Path $root 'dist\NAUVOO Setup 1.0.0.exe'),
+  (Join-Path $root 'dist\NAUVOO 1.0.0.exe'),
+  (Join-Path $env:LOCALAPPDATA 'Programs\nauvoo\NAUVOO.exe')
+)
+
+foreach ($target in $targets) {
+  if (Test-Path $target) {
+    $sig = Set-AuthenticodeSignature -FilePath $target -Certificate $cert
+    Write-Output "$target => $($sig.Status)"
+    if ($sig.Status -ne 'Valid') {
+      throw "Falha na assinatura de $target ($($sig.Status))"
+    }
+  }
+}

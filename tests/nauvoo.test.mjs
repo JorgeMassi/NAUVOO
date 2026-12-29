@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { INITIAL_PROJECTS } from '../src/data/projects.js';
+import {
+  parseGitHubRepoUrl,
+  buildGitHubDownloadUrl,
+  mapGitHubApiRepoToProject
+} from '../src/utils/github.js';
+import {
+  createServer,
+  resolveSafePath,
+  resolveSafeLocalProjectPath,
+  scanLocalProjectPackages
+} from '../server.mjs';
+
+const __dirname = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('parseGitHubRepoUrl extrai owner e repo corretamente', () => {
+  assert.deepEqual(parseGitHubRepoUrl('https://github.com/JorgeMassi/ia-helpers.git'), {
+    owner: 'JorgeMassi',
+    repo: 'ia-helpers'
+  });
+  assert.deepEqual(parseGitHubRepoUrl('https://github.com/arifszn/gitprofile/'), {
+    owner: 'arifszn',
+    repo: 'gitprofile'
+  });
+  assert.equal(parseGitHubRepoUrl('https://example.com/foo/bar'), null);
+});
+
+test('buildGitHubDownloadUrl gera link .zip válido para branch', () => {
+  const url = buildGitHubDownloadUrl('https://github.com/JorgeMassi/NAUVOO', 'main');
+  assert.equal(url, 'https://github.com/JorgeMassi/NAUVOO/archive/refs/heads/main.zip');
+});
+
+test('mapGitHubApiRepoToProject mapeia repositório da API GitHub', () => {
+  const mapped = mapGitHubApiRepoToProject({
+    id: 123,
+    name: 'demo-repo',
+    full_name: 'JorgeMassi/demo-repo',
+    description: 'Projeto de teste',
+    html_url: 'https://github.com/JorgeMassi/demo-repo',
+    clone_url: 'https://github.com/JorgeMassi/demo-repo.git',
+    default_branch: 'master',
+    language: 'TypeScript',
+    stargazers_count: 42,
+    archived: false,
+    owner: { login: 'JorgeMassi' }
+  });
+
+  assert.equal(mapped.name, 'demo-repo');
+  assert.equal(mapped.downloadUrl, 'https://github.com/JorgeMassi/demo-repo/archive/refs/heads/master.zip');
+  assert.equal(mapped.stars, 42);
+  assert.ok(mapped.stack.includes('TypeScript'));
+});
+
+test('INITIAL_PROJECTS contém NAUVOO, ia-helpers, library-system com os seus packages', () => {
+  const names = INITIAL_PROJECTS.map((p) => p.name);
+  assert.ok(names.includes('NAUVOO'));
+  assert.ok(names.includes('ia-helpers'));
+  assert.ok(names.includes('library-system'));
+  const nauvoo = INITIAL_PROJECTS.find((p) => p.name === 'NAUVOO');
+  assert.ok(Array.isArray(nauvoo.packages) && nauvoo.packages.length >= 2);
+  assert.ok(INITIAL_PROJECTS.some((p) => p.category === 'Referências GitHub' && p.stars >= 700));
+});
+
+test('resolveSafePath bloqueia path traversal', () => {
+  assert.equal(resolveSafePath(__dirname, '/../secret.txt'), null);
+  assert.ok(resolveSafePath(__dirname, '/index.html')?.endsWith('index.html'));
+});
+
+test('resolveSafeLocalProjectPath permite apenas pastas dentro de scratch', () => {
+  assert.equal(resolveSafeLocalProjectPath('C:/Windows/System32'), null);
+  assert.ok(resolveSafeLocalProjectPath('C:/Users/massi/.gemini/antigravity/scratch/NAUVOO'));
+});
+
+test('scanLocalProjectPackages deteta dependências reais de package.json', () => {
+  const detected = scanLocalProjectPackages(__dirname);
+  const names = detected.map((d) => d.name);
+  assert.ok(names.includes('electron'));
+  assert.ok(names.includes('electron-builder'));
+});
+
+test('servidor HTTP serve index.html e /api/projects com código 200', async () => {
+  const server = createServer(__dirname);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  const statusCode = await new Promise((resolve, reject) => {
+    http.get(`http://127.0.0.1:${port}/`, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    }).on('error', reject);
+  });
+
+  const apiStatus = await new Promise((resolve, reject) => {
+    http.get(`http://127.0.0.1:${port}/api/projects`, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    }).on('error', reject);
+  });
+
+  server.close();
+  assert.equal(statusCode, 200);
+  assert.equal(apiStatus, 200);
+});

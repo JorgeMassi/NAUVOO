@@ -1,0 +1,57 @@
+{
+  "name": "nauvoo",
+  "version": "1.0.0",
+  "description": "NAUVOO - Hub Central Didático de Projetos, Repositórios e Referências GitHub",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "app": "electron .",
+    "build:exe": "electron-builder --win",
+    "sign": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sign.ps1",
+    "build:signed": "npm run build:exe && npm run sign",
+    "test": "node --test tests/nauvoo.test.mjs"
+  },
+  "build": {
+    "appId": "com.jorgemassi.nauvoo",
+    "productName": "NAUVOO",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "index.html",
+      "styles.css",
+      "server.mjs",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "NAUVOO"
+    }
+  },
+  "keywords": [
+    "nauvoo",
+    "project-hub",
+    "github",
+    "portfolio",
+    "dashboard"
+  ],
+  "author": "Jorge Massi",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

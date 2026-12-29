@@ -1,0 +1,607 @@
+import { INITIAL_PROJECTS } from './data/projects.js';
+import { buildGitHubDownloadUrl, fetchGitHubUserRepos } from './utils/github.js';
+
+const STORAGE_KEY = 'nauvoo_custom_projects_v2';
+const THEME_KEY = 'nauvoo_theme_v1';
+
+const state = {
+  projects: loadProjects(),
+  activeTab: 'apps',
+  category: 'Todos os aplicativos',
+  statusFilter: 'Todos',
+  search: '',
+  view: 'grid'
+};
+
+let toastTimer = null;
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function loadProjects() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) return [...INITIAL_PROJECTS];
+    const parsed = JSON.parse(saved);
+    if (!Array.isArray(parsed) || parsed.length === 0) return [...INITIAL_PROJECTS];
+    return parsed;
+  } catch {
+    return [...INITIAL_PROJECTS];
+  }
+}
+
+async function loadProjectsFromServer() {
+  try {
+    const res = await fetch('/api/projects');
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        state.projects = data;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        render();
+      }
+    }
+  } catch {
+    // Fallback para localStorage fora do servidor local
+  }
+}
+
+function saveProjects(projects) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
+  fetch('/api/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(projects)
+  }).catch(() => {});
+}
+
+function showToast(message) {
+  const toast = document.getElementById('launcher-toast');
+  document.getElementById('toast-message').textContent = message;
+  toast.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.add('hidden');
+  }, 4500);
+}
+
+function getCategories() {
+  const unique = new Set(state.projects.map((p) => p.category).filter(Boolean));
+  return ['Todos os aplicativos', ...unique];
+}
+
+function getFilteredProjects() {
+  const q = state.search.trim().toLowerCase();
+  return state.projects.filter((project) => {
+    const matchCategory =
+      state.category === 'Todos os aplicativos' || project.category === state.category;
+    if (!matchCategory) return false;
+
+    const matchStatus =
+      state.statusFilter === 'Todos' || project.status === state.statusFilter;
+    if (!matchStatus) return false;
+
+    if (!q) return true;
+    const haystack = [
+      project.name,
+      project.author,
+      project.tagline,
+      project.description,
+      project.category,
+      ...(project.stack || [])
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+}
+
+function getAllPackages() {
+  const rows = [];
+  for (const project of state.projects) {
+    const pkgs = Array.isArray(project.packages) ? project.packages : [];
+    for (const pkg of pkgs) {
+      rows.push({
+        ...pkg,
+        appId: project.id,
+        appName: project.name,
+        appAuthor: project.author || 'Jorge Massi',
+        appColor: project.accentColor || '#4f6ef7'
+      });
+    }
+  }
+  return rows;
+}
+
+function getFilteredPackages() {
+  const q = state.search.trim().toLowerCase();
+  return getAllPackages().filter((pkg) => {
+    const matchApp = state.category === 'Todos os aplicativos' || pkg.appName === state.category;
+    if (!matchApp) return false;
+    if (!q) return true;
+    return [pkg.name, pkg.version, pkg.kind, pkg.appName].join(' ').toLowerCase().includes(q);
+  });
+}
+
+function renderCategoryFilters() {
+  const container = document.getElementById('category-filters');
+  const categories =
+    state.activeTab === 'packages'
+      ? ['Todos os aplicativos', ...new Set(getAllPackages().map((p) => p.appName))]
+      : getCategories();
+
+  if (!categories.includes(state.category)) {
+    state.category = 'Todos os aplicativos';
+  }
+
+  container.innerHTML = categories
+    .map(
+      (cat) => `
+      <button
+        type="button"
+        class="seg-tab ${state.category === cat ? 'active' : ''}"
+        data-category="${escapeHtml(cat)}"
+        role="tab"
+        aria-selected="${state.category === cat}"
+      >${escapeHtml(cat)}</button>`
+    )
+    .join('');
+
+  container.querySelectorAll('[data-category]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.category = btn.getAttribute('data-category') || 'Todos os aplicativos';
+      render();
+    });
+  });
+}
+
+function getIconInitials(name) {
+  const clean = (name || 'N').trim();
+  const parts = clean.split(/[\s-_]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return clean.slice(0, 2).toUpperCase();
+}
+
+function renderPackagesView() {
+  const container = document.getElementById('projects-container');
+  const emptyState = document.getElementById('empty-state');
+  const items = getFilteredPackages();
+
+  container.className = state.view === 'grid' ? 'apps-grid' : 'apps-list';
+
+  if (items.length === 0) {
+    container.innerHTML = '';
+    emptyState.classList.remove('hidden');
+    return;
+  }
+
+  emptyState.classList.add('hidden');
+  container.innerHTML = items
+    .map((pkg) => {
+      const initials = getIconInitials(pkg.name);
+      const openBtn = pkg.url
+        ? `<a class="btn-card-action" href="${escapeHtml(pkg.url)}" target="_blank" rel="noopener noreferrer">Abrir Package</a>`
+        : `<button class="btn-card-action" type="button" data-open-app-id="${escapeHtml(pkg.appId)}">Ver Aplicação</button>`;
+
+      return `
+        <article class="app-card">
+          <div class="app-card-top">
+            <div class="app-icon" style="background: linear-gradient(135deg, ${escapeHtml(pkg.appColor)}, #1e293b);">
+              ${escapeHtml(initials)}
+            </div>
+            <div class="app-head-info">
+              <h3 class="app-name" title="${escapeHtml(pkg.name)}">${escapeHtml(pkg.name)}</h3>
+              <p class="app-tagline">${escapeHtml(pkg.kind || 'Package')} · Aplicação: ${escapeHtml(pkg.appName)}</p>
+            </div>
+            <button class="app-menu-btn" type="button" data-open-app-id="${escapeHtml(pkg.appId)}" title="Abrir detalhes da aplicação">···</button>
+          </div>
+
+          <div class="app-meta-row">
+            <span class="app-author">App <strong>${escapeHtml(pkg.appName)}</strong></span>
+            <span class="app-version">Versão · <span class="app-version-val">${escapeHtml(pkg.version || 'latest')}</span></span>
+          </div>
+
+          <div class="app-card-actions">
+            ${openBtn}
+            <button class="btn-card-action" type="button" data-open-app-id="${escapeHtml(pkg.appId)}">Detalhes da App</button>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  container.querySelectorAll('[data-open-app-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const appId = btn.getAttribute('data-open-app-id');
+      const project = state.projects.find((item) => item.id === appId);
+      if (project) openDrawer(project);
+    });
+  });
+}
+
+function renderProjects() {
+  if (state.activeTab === 'packages') {
+    renderPackagesView();
+    return;
+  }
+  const container = document.getElementById('projects-container');
+  const emptyState = document.getElementById('empty-state');
+  const items = getFilteredProjects();
+
+  container.className = state.view === 'grid' ? 'apps-grid' : 'apps-list';
+
+  if (items.length === 0) {
+    container.innerHTML = '';
+    emptyState.classList.remove('hidden');
+    return;
+  }
+
+  emptyState.classList.add('hidden');
+  container.innerHTML = items
+    .map((p) => {
+      const initials = getIconInitials(p.name);
+      const color = p.accentColor || '#4f6ef7';
+      const author = p.author || (p.isOurs ? 'Jorge Massi' : 'Comunidade');
+      const versionText = p.version || '1.0.0';
+      const isInstalled = p.status === 'Instalado' || p.status === 'Ativo' || p.status === 'Local';
+      const versionLabel = isInstalled ? 'Versão instalada' : 'Disponível';
+
+      const openTarget = p.openUrl || p.repoUrl;
+      const primaryAction = isInstalled
+        ? openTarget
+          ? `<a class="btn-card-action" href="${escapeHtml(openTarget)}" target="_blank" rel="noopener noreferrer">Abrir</a>`
+          : `<button class="btn-card-action" type="button" data-copy-path="${escapeHtml(p.localPath || '')}">Abrir Pasta</button>`
+        : p.downloadUrl
+          ? `<span class="app-size-hint">${typeof p.stars === 'number' ? `★ ${p.stars.toLocaleString('pt-PT')}` : '.zip'}</span>
+             <a class="btn-card-action" href="${escapeHtml(p.downloadUrl)}" target="_blank" rel="noopener noreferrer">Instalar / Descarregar</a>`
+          : `<a class="btn-card-action" href="${escapeHtml(p.repoUrl || '#')}" target="_blank" rel="noopener noreferrer">Ver Repositório</a>`;
+
+      const secondaryAction =
+        isInstalled && p.downloadUrl
+          ? `<a class="btn-card-action" href="${escapeHtml(p.downloadUrl)}" target="_blank" rel="noopener noreferrer">Descarregar .zip</a>`
+          : '';
+
+      return `
+        <article class="app-card">
+          <div class="app-card-top">
+            <div class="app-icon" style="background: linear-gradient(135deg, ${escapeHtml(color)}, #1e293b);">
+              ${escapeHtml(initials)}
+            </div>
+            <div class="app-head-info">
+              <h3 class="app-name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</h3>
+              <p class="app-tagline" title="${escapeHtml(p.tagline)}">${escapeHtml(p.tagline)}</p>
+            </div>
+            <button class="app-menu-btn" type="button" data-detail-id="${escapeHtml(p.id)}" title="Detalhes, repositório e guia">···</button>
+          </div>
+
+          <div class="app-meta-row">
+            <span class="app-author">Por <strong>${escapeHtml(author)}</strong></span>
+            <span class="app-version">${escapeHtml(versionLabel)} · <span class="app-version-val">${escapeHtml(versionText)}</span></span>
+          </div>
+
+          <div class="app-card-actions">
+            ${primaryAction}
+            ${secondaryAction}
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  container.querySelectorAll('[data-detail-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-detail-id');
+      const project = state.projects.find((item) => item.id === id);
+      if (project) openDrawer(project);
+    });
+  });
+
+  container.querySelectorAll('[data-copy-path]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const localPath = btn.getAttribute('data-copy-path') || '';
+      if (!localPath) return;
+      await navigator.clipboard?.writeText(localPath);
+      showToast(`Caminho local copiado: ${localPath}`);
+    });
+  });
+}
+
+function openDrawer(project) {
+  const drawer = document.getElementById('detail-drawer');
+  document.getElementById('drawer-category').textContent = project.category || 'Aplicação';
+  document.getElementById('drawer-title').textContent = project.name;
+
+  const quickStartBlock =
+    Array.isArray(project.quickStart) && project.quickStart.length > 0
+      ? `<div class="drawer-section">
+          <h3>Arranque Rápido</h3>
+          <pre><code>${escapeHtml(project.quickStart.join('\n'))}</code></pre>
+        </div>`
+      : '';
+
+  const localPathBlock = project.localPath
+    ? `<div class="drawer-section">
+        <h3>Caminho Local</h3>
+        <pre><code>${escapeHtml(project.localPath)}</code></pre>
+      </div>`
+    : '';
+
+  const packagesList = Array.isArray(project.packages) ? project.packages : [];
+  const packagesBlock = `
+    <div class="drawer-section">
+      <h3>Packages &amp; Dependências (${packagesList.length})</h3>
+      ${
+        packagesList.length > 0
+          ? `<div class="stack-list">
+              ${packagesList
+                .map((pkg) =>
+                  pkg.url
+                    ? `<a class="stack-tag" href="${escapeHtml(pkg.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(pkg.name)}@${escapeHtml(pkg.version || 'latest')}</a>`
+                    : `<span class="stack-tag">${escapeHtml(pkg.name)}@${escapeHtml(pkg.version || 'latest')}</span>`
+                )
+                .join('')}
+            </div>`
+          : '<p>Sem packages registados.</p>'
+      }
+    </div>
+  `;
+
+  document.getElementById('drawer-body').innerHTML = `
+    <div class="drawer-section">
+      <h3>Descrição</h3>
+      <p>${escapeHtml(project.description || project.tagline)}</p>
+    </div>
+    <div class="drawer-section">
+      <h3>Tecnologias</h3>
+      <div class="stack-list">
+        ${(project.stack || []).map((t) => `<span class="stack-tag">${escapeHtml(t)}</span>`).join('')}
+      </div>
+    </div>
+    ${packagesBlock}
+    <div class="drawer-section">
+      <h3>Notas Didáticas &amp; Arquitetura</h3>
+      <p>${escapeHtml(project.didacticNotes || 'Sem notas adicionais.')}</p>
+    </div>
+    ${localPathBlock}
+    ${quickStartBlock}
+    <div class="drawer-section">
+      <h3>Ligações Diretas</h3>
+      <div class="app-card-actions">
+        ${project.repoUrl ? `<a class="btn-card-action" href="${escapeHtml(project.repoUrl)}" target="_blank" rel="noopener noreferrer">Repositório</a>` : ''}
+        ${project.openUrl ? `<a class="btn-card-action" href="${escapeHtml(project.openUrl)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}
+        ${project.downloadUrl ? `<a class="btn-card-action" href="${escapeHtml(project.downloadUrl)}" target="_blank" rel="noopener noreferrer">Descarregar .zip</a>` : ''}
+      </div>
+    </div>
+  `;
+
+  drawer.classList.remove('hidden');
+  drawer.setAttribute('aria-hidden', 'false');
+}
+
+function closeDrawer() {
+  const drawer = document.getElementById('detail-drawer');
+  drawer.classList.add('hidden');
+  drawer.setAttribute('aria-hidden', 'true');
+}
+
+function toggleModal(modalId, show) {
+  const modal = document.getElementById(modalId);
+  modal.classList.toggle('hidden', !show);
+  modal.setAttribute('aria-hidden', String(!show));
+}
+
+function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY) || 'dark';
+  applyTheme(saved);
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem(THEME_KEY, theme);
+}
+
+function render() {
+  renderCategoryFilters();
+  renderProjects();
+}
+
+function setupEvents() {
+  document.getElementById('search-input').addEventListener('input', (e) => {
+    state.search = e.target.value;
+    renderProjects();
+  });
+
+  document.getElementById('status-filter').addEventListener('change', (e) => {
+    state.statusFilter = e.target.value;
+    renderProjects();
+  });
+
+  document.getElementById('view-grid').addEventListener('click', () => {
+    state.view = 'grid';
+    document.getElementById('view-grid').classList.add('active');
+    document.getElementById('view-list').classList.remove('active');
+    renderProjects();
+  });
+
+  document.getElementById('view-list').addEventListener('click', () => {
+    state.view = 'list';
+    document.getElementById('view-list').classList.add('active');
+    document.getElementById('view-grid').classList.remove('active');
+    renderProjects();
+  });
+
+  document.getElementById('btn-theme').addEventListener('click', () => {
+    const current = document.documentElement.getAttribute('data-theme') || 'dark';
+    applyTheme(current === 'dark' ? 'light' : 'dark');
+  });
+
+  document.getElementById('btn-sync-toggle').addEventListener('click', () => {
+    document.getElementById('sync-bar').classList.toggle('hidden');
+  });
+
+  document.getElementById('btn-refresh').addEventListener('click', async () => {
+    await loadProjectsFromServer();
+    showToast('Catálogo atualizado a partir do armazenamento local.');
+  });
+
+  document.getElementById('btn-reset-filters').addEventListener('click', () => {
+    state.category = 'Todos os aplicativos';
+    state.statusFilter = 'Todos';
+    state.search = '';
+    document.getElementById('search-input').value = '';
+    document.getElementById('status-filter').value = 'Todos';
+    render();
+  });
+
+  document.getElementById('nav-apps').addEventListener('click', () => {
+    state.activeTab = 'apps';
+    state.category = 'Todos os aplicativos';
+    document.getElementById('nav-apps').classList.add('active');
+    document.getElementById('nav-packages').classList.remove('active');
+    document.getElementById('status-filter').classList.remove('hidden');
+    render();
+  });
+
+  document.getElementById('nav-packages').addEventListener('click', () => {
+    state.activeTab = 'packages';
+    state.category = 'Todos os aplicativos';
+    document.getElementById('nav-packages').classList.add('active');
+    document.getElementById('nav-apps').classList.remove('active');
+    document.getElementById('status-filter').classList.add('hidden');
+    render();
+  });
+
+  document.getElementById('btn-new-project').addEventListener('click', () => toggleModal('project-modal', true));
+  document.getElementById('nav-didactic').addEventListener('click', () => toggleModal('didactic-modal', true));
+  document.getElementById('toast-close').addEventListener('click', () => {
+    document.getElementById('launcher-toast').classList.add('hidden');
+  });
+
+  document.querySelectorAll('[data-close-drawer]').forEach((el) => el.addEventListener('click', closeDrawer));
+  document.querySelectorAll('[data-close-modal]').forEach((el) => el.addEventListener('click', () => toggleModal('project-modal', false)));
+  document.querySelectorAll('[data-close-didactic]').forEach((el) => el.addEventListener('click', () => toggleModal('didactic-modal', false)));
+
+  document.getElementById('proj-repo').addEventListener('input', (e) => {
+    const downloadInput = document.getElementById('proj-download');
+    if (!downloadInput.value.trim()) {
+      const autoDownload = buildGitHubDownloadUrl(e.target.value, 'main');
+      if (autoDownload) downloadInput.placeholder = autoDownload;
+    }
+  });
+
+  document.getElementById('new-project-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const repoUrl = form.repoUrl.value.trim();
+    const downloadUrl = form.downloadUrl.value.trim() || buildGitHubDownloadUrl(repoUrl, 'main');
+    const stack = form.stack.value
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const packages = (form.packages?.value || '')
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .map((entry) => {
+        const atIdx = entry.lastIndexOf('@');
+        const name = atIdx > 0 ? entry.slice(0, atIdx) : entry;
+        const version = atIdx > 0 ? entry.slice(atIdx + 1) : 'latest';
+        return { name, version, kind: 'Package', url: '' };
+      });
+
+    const newProject = {
+      id: `custom-${Date.now()}`,
+      name: form.name.value.trim(),
+      author: form.author.value.trim() || 'Jorge Massi',
+      version: form.version.value.trim() || '1.0.0',
+      accentColor: '#4f6ef7',
+      tagline: form.tagline.value.trim(),
+      description: form.tagline.value.trim(),
+      category: form.category.value,
+      status: form.status.value,
+      isOurs: form.category.value === 'Nossos Projetos',
+      stack: stack.length ? stack : ['Aplicação'],
+      packages,
+      repoUrl,
+      openUrl: form.openUrl.value.trim() || repoUrl,
+      downloadUrl,
+      defaultBranch: 'main',
+      localPath: form.localPath.value.trim(),
+      stars: null,
+      quickStart: repoUrl ? [`git clone ${repoUrl}.git`] : [],
+      didacticNotes: 'Adicionado manualmente através do NAUVOO Launcher.'
+    };
+
+    state.projects = [newProject, ...state.projects];
+    saveProjects(state.projects);
+    form.reset();
+    toggleModal('project-modal', false);
+    showToast(`"${newProject.name}" adicionado ao NAUVOO.`);
+    render();
+  });
+
+  document.getElementById('github-sync-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('github-username').value.trim();
+    const btn = document.getElementById('btn-sync-github');
+    btn.disabled = true;
+    btn.textContent = 'A sincronizar...';
+
+    try {
+      const ghProjects = await fetchGitHubUserRepos(username);
+      const existingRepos = new Set(state.projects.map((p) => (p.repoUrl || '').toLowerCase()));
+      const fresh = ghProjects
+        .filter((p) => !existingRepos.has((p.repoUrl || '').toLowerCase()))
+        .map((p) => ({
+          ...p,
+          author: username,
+          version: '1.0.0',
+          accentColor: '#6366f1',
+          category: 'Nossos Projetos',
+          status: 'Disponível'
+        }));
+      state.projects = [...fresh, ...state.projects];
+      saveProjects(state.projects);
+      showToast(`${fresh.length} novos repositórios importados de "${username}".`);
+      render();
+    } catch (err) {
+      showToast(err.message || 'Falha ao sincronizar com o GitHub.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Sincronizar';
+    }
+  });
+
+  document.getElementById('btn-export').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(state.projects, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'nauvoo-projects.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Catálogo exportado para nauvoo-projects.json.');
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA')) {
+      e.preventDefault();
+      document.getElementById('search-input').focus();
+    } else if (e.key === 'Escape') {
+      closeDrawer();
+      toggleModal('project-modal', false);
+      toggleModal('didactic-modal', false);
+    }
+  });
+}
+
+initTheme();
+setupEvents();
+render();
+loadProjectsFromServer();

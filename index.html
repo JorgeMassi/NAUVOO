@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="pt" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NAUVOO — Launcher de Aplicações &amp; Projetos</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Barra Superior Estilo Launcher -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-logo">NAUVOO</span>
+        </div>
+        <nav class="main-nav" aria-label="Navegação principal">
+          <button id="nav-apps" class="nav-tab active" type="button">Aplicativos</button>
+          <button id="nav-packages" class="nav-tab" type="button">Packages</button>
+          <button id="nav-didactic" class="nav-tab" type="button">Guia Didático</button>
+        </nav>
+      </div>
+
+      <div class="topbar-center">
+        <div class="search-wrap">
+          <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <path d="m21 21-4.3-4.3"></path>
+          </svg>
+          <input
+            id="search-input"
+            type="search"
+            placeholder="Pesquisar aplicações, repositórios..."
+            aria-label="Pesquisar projetos"
+          />
+          <kbd class="kbd-hint">Ctrl+K</kbd>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btn-sync-toggle" class="icon-btn" type="button" title="Sincronizar com GitHub">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+            <path d="M16 16h5v5"></path>
+          </svg>
+        </button>
+        <button id="btn-export" class="icon-btn" type="button" title="Exportar catálogo JSON">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+        </button>
+        <button id="btn-theme" class="icon-btn" type="button" title="Alternar tema claro/escuro" aria-label="Alternar tema">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+        </button>
+        <button id="btn-new-project" class="btn btn-primary btn-sm" type="button">+ Novo</button>
+      </div>
+    </header>
+
+    <!-- Painel Expansível de Sincronização GitHub -->
+    <section id="sync-bar" class="sync-bar hidden" aria-label="Sincronização GitHub">
+      <form id="github-sync-form" class="sync-bar-inner">
+        <span class="sync-label">Importar repositórios públicos do GitHub:</span>
+        <input
+          id="github-username"
+          type="text"
+          value="JorgeMassi"
+          placeholder="Utilizador GitHub (ex: JorgeMassi)"
+          autocomplete="off"
+        />
+        <button id="btn-sync-github" class="btn btn-secondary btn-sm" type="submit">Sincronizar</button>
+      </form>
+    </section>
+
+    <main class="workspace">
+      <!-- Barra de Filtros Estilo ArtCraft -->
+      <section class="filter-bar" aria-label="Filtros de catálogo">
+        <div class="filter-left">
+          <div id="category-filters" class="segmented-tabs" role="tablist" aria-label="Categorias"></div>
+
+          <select id="status-filter" class="status-select" aria-label="Filtrar por estado">
+            <option value="Todos">Todos os estados</option>
+            <option value="Instalado">Instalado</option>
+            <option value="Disponível">Disponível</option>
+          </select>
+        </div>
+
+        <div class="filter-right">
+          <button id="btn-refresh" class="btn btn-secondary btn-sm" type="button">Atualizar todos</button>
+          <div class="view-toggle" role="group" aria-label="Modo de visualização">
+            <button id="view-grid" class="icon-btn active" type="button" title="Vista em Grelha">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="7" height="7"></rect>
+                <rect x="14" y="3" width="7" height="7"></rect>
+                <rect x="14" y="14" width="7" height="7"></rect>
+                <rect x="3" y="14" width="7" height="7"></rect>
+              </svg>
+            </button>
+            <button id="view-list" class="icon-btn" type="button" title="Vista em Lista">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="8" y1="6" x2="21" y2="6"></line>
+                <line x1="8" y1="12" x2="21" y2="12"></line>
+                <line x1="8" y1="18" x2="21" y2="18"></line>
+                <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                <line x1="3" y1="18" x2="3.01" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Grelha de Aplicações (3 colunas) -->
+      <section aria-label="Catálogo de aplicações">
+        <div id="projects-container" class="apps-grid"></div>
+        <div id="empty-state" class="empty-state hidden">
+          <h3>Nenhuma aplicação encontrada</h3>
+          <p>Ajuste a pesquisa ou adicione uma nova aplicação ao NAUVOO.</p>
+          <button id="btn-reset-filters" class="btn btn-secondary" type="button">Limpar Filtros</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Notificação Flutuante (Toast Launcher) -->
+  <div id="launcher-toast" class="launcher-toast hidden" role="status" aria-live="polite">
+    <div class="toast-header">
+      <span class="toast-brand">NAUVOO Launcher</span>
+      <button id="toast-close" class="toast-close" type="button" aria-label="Fechar notificação">×</button>
+    </div>
+    <p id="toast-message" class="toast-body"></p>
+  </div>
+
+  <!-- Drawer Lateral: Detalhes Didáticos & Repositório -->
+  <aside id="detail-drawer" class="drawer hidden" aria-hidden="true" aria-labelledby="drawer-title">
+    <div class="drawer-backdrop" data-close-drawer></div>
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <div>
+          <span id="drawer-category" class="badge">Categoria</span>
+          <h2 id="drawer-title">Nome da Aplicação</h2>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" data-close-drawer>Fechar</button>
+      </div>
+      <div id="drawer-body" class="drawer-body"></div>
+    </div>
+  </aside>
+
+  <!-- Modal: Novo Projeto -->
+  <div id="project-modal" class="modal hidden" aria-hidden="true" role="dialog" aria-labelledby="modal-title">
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="modal-title">Adicionar Aplicação ao NAUVOO</h2>
+        <button class="btn btn-ghost btn-sm" type="button" data-close-modal>Fechar</button>
+      </div>
+      <form id="new-project-form" class="modal-form">
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="proj-name">Nome da Aplicação *</label>
+            <input id="proj-name" name="name" type="text" required placeholder="Ex: PdfCraft" />
+          </div>
+          <div class="form-row">
+            <label for="proj-author">Autor / Equipa</label>
+            <input id="proj-author" name="author" type="text" value="Jorge Massi" placeholder="Jorge Massi" />
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="proj-tagline">Descrição curta *</label>
+          <input id="proj-tagline" name="tagline" type="text" required placeholder="O que faz esta aplicação?" />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="proj-category">Categoria</label>
+            <select id="proj-category" name="category">
+              <option value="Nossos Projetos">Nossos Projetos</option>
+              <option value="Referências GitHub">Referências GitHub</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="proj-status">Estado</label>
+            <select id="proj-status" name="status">
+              <option value="Instalado">Instalado</option>
+              <option value="Disponível">Disponível</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="proj-repo">Repositório GitHub (opcional)</label>
+          <input id="proj-repo" name="repoUrl" type="url" placeholder="https://github.com/JorgeMassi/meu-projeto" />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="proj-open">Link para Abrir</label>
+            <input id="proj-open" name="openUrl" type="url" placeholder="http://localhost:..." />
+          </div>
+          <div class="form-row">
+            <label for="proj-download">Link para Instalar / Descarregar (.zip)</label>
+            <input id="proj-download" name="downloadUrl" type="url" placeholder="Gerado automaticamente se GitHub" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label for="proj-version">Versão</label>
+            <input id="proj-version" name="version" type="text" value="1.0.0" />
+          </div>
+          <div class="form-row">
+            <label for="proj-local">Caminho Local (opcional)</label>
+            <input id="proj-local" name="localPath" type="text" placeholder="C:/Users/.../projeto" />
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="proj-stack">Tecnologias (separadas por vírgula)</label>
+          <input id="proj-stack" name="stack" type="text" placeholder="TypeScript, React, Node.js" />
+        </div>
+        <div class="form-row">
+          <label for="proj-packages">Packages (nome@versão separados por vírgula)</label>
+          <input id="proj-packages" name="packages" type="text" placeholder="electron@45.8.2, vite@6.0.0" />
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost btn-sm" type="button" data-close-modal>Cancelar</button>
+          <button class="btn btn-primary btn-sm" type="submit">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Guia Didático -->
+  <div id="didactic-modal" class="modal hidden" aria-hidden="true" role="dialog" aria-labelledby="didactic-title">
+    <div class="modal-backdrop" data-close-didactic></div>
+    <div class="modal-panel modal-panel-wide">
+      <div class="modal-header">
+        <h2 id="didactic-title">Guia Didático — Arquitetura do NAUVOO</h2>
+        <button class="btn btn-ghost btn-sm" type="button" data-close-didactic>Fechar</button>
+      </div>
+      <div class="didactic-content">
+        <section class="didactic-block">
+          <h3>1. Estrutura de cada Cartão de Aplicação</h3>
+          <p>Cada cartão segue um padrão visual claro: ícone identificador, nome, descrição curta, autor, versão instalada/disponível, botão principal (<strong>Abrir</strong> ou <strong>Instalar / Descarregar .zip</strong>) e menu <code>...</code> para aceder ao repositório GitHub e comandos de arranque.</p>
+        </section>
+        <section class="didactic-block">
+          <h3>2. Funcionamento Local e Desktop (.exe)</h3>
+          <p>O executável <code>NAUVOO 1.0.0.exe</code> arranca internamente o servidor Node.js (<code>server.mjs</code>), serve os ficheiros estáticos, persiste os seus novos projetos em <code>%APPDATA%\NAUVOO\custom-projects.json</code> e empacota pastas locais em <code>.zip</code> via <code>/api/download</code>.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,301 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { INITIAL_PROJECTS } from './src/data/projects.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PORT = Number(process.env.PORT || 4173);
+const SCRATCH_ROOT = path.resolve(__dirname, '..');
+const DATA_DIR = process.env.NAUVOO_DATA_DIR
+  ? path.resolve(process.env.NAUVOO_DATA_DIR)
+  : path.join(__dirname, 'data');
+const CUSTOM_PROJECTS_FILE = path.join(DATA_DIR, 'custom-projects.json');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon'
+};
+
+export function resolveSafePath(rootDir, requestUrl) {
+  const cleanUrl = (requestUrl || '/').split('?')[0].split('#')[0];
+  const relative = cleanUrl === '/' ? 'index.html' : cleanUrl.replace(/^\/+/, '');
+  const resolved = path.resolve(rootDir, relative);
+  const rootResolved = path.resolve(rootDir);
+  if (!resolved.startsWith(rootResolved + path.sep) && resolved !== rootResolved) {
+    return null;
+  }
+  return resolved;
+}
+
+export function resolveSafeLocalProjectPath(localPath) {
+  if (!localPath || typeof localPath !== 'string') return null;
+  const resolved = path.resolve(localPath);
+  if (!resolved.startsWith(SCRATCH_ROOT + path.sep) && resolved !== SCRATCH_ROOT) {
+    return null;
+  }
+  return resolved;
+}
+
+export function scanLocalProjectPackages(localPath) {
+  const safeDir = resolveSafeLocalProjectPath(localPath);
+  if (!safeDir || !fs.existsSync(safeDir)) return [];
+
+  const detected = [];
+
+  // 1. package.json (Node / npm)
+  const pkgJsonPath = path.join(safeDir, 'package.json');
+  if (fs.existsSync(pkgJsonPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+      const addDeps = (deps, kind) => {
+        if (!deps || typeof deps !== 'object') return;
+        for (const [name, version] of Object.entries(deps)) {
+          detected.push({
+            name,
+            version: String(version),
+            kind,
+            url: `https://www.npmjs.com/package/${encodeURIComponent(name)}`
+          });
+        }
+      };
+      addDeps(pkg.dependencies, 'npm dependency');
+      addDeps(pkg.devDependencies, 'npm devDependency');
+    } catch {
+      // Ignora JSON inválido
+    }
+  }
+
+  // 2. external-repos.json (ia-helpers)
+  const extReposPath = path.join(safeDir, 'external-repos.json');
+  if (fs.existsSync(extReposPath)) {
+    try {
+      const ext = JSON.parse(fs.readFileSync(extReposPath, 'utf8'));
+      if (Array.isArray(ext.repositories)) {
+        for (const repo of ext.repositories) {
+          detected.push({
+            name: repo.repo || repo.id,
+            version: 'main',
+            kind: 'GitHub Repo',
+            url: repo.url || ''
+          });
+        }
+      }
+    } catch {
+      // Ignora JSON inválido
+    }
+  }
+
+  // 3. .csproj (.NET NuGet)
+  try {
+    const entries = fs.readdirSync(safeDir);
+    for (const file of entries) {
+      if (!file.endsWith('.csproj')) continue;
+      const xml = fs.readFileSync(path.join(safeDir, file), 'utf8');
+      const regex = /<PackageReference\s+Include="([^"]+)"(?:\s+Version="([^"]+)")?/gi;
+      let match;
+      while ((match = regex.exec(xml)) !== null) {
+        detected.push({
+          name: match[1],
+          version: match[2] || 'latest',
+          kind: 'NuGet',
+          url: `https://www.nuget.org/packages/${encodeURIComponent(match[1])}`
+        });
+      }
+    }
+  } catch {
+    // Ignora erros de leitura
+  }
+
+  // 4. pom.xml (Java Maven)
+  const pomPath = path.join(safeDir, 'pom.xml');
+  if (fs.existsSync(pomPath)) {
+    try {
+      const xml = fs.readFileSync(pomPath, 'utf8');
+      const depRegex = /<dependency>[\s\S]*?<artifactId>([^<]+)<\/artifactId>(?:[\s\S]*?<version>([^<]+)<\/version>)?[\s\S]*?<\/dependency>/gi;
+      let match;
+      while ((match = depRegex.exec(xml)) !== null) {
+        detected.push({
+          name: match[1].trim(),
+          version: (match[2] || 'managed').trim(),
+          kind: 'Maven',
+          url: ''
+        });
+      }
+    } catch {
+      // Ignora erros de leitura
+    }
+  }
+
+  return detected;
+}
+
+function mergePackages(manualPackages, detectedPackages) {
+  const byName = new Map();
+  for (const pkg of [...(manualPackages || []), ...(detectedPackages || [])]) {
+    if (pkg && pkg.name && !byName.has(pkg.name)) {
+      byName.set(pkg.name, pkg);
+    }
+  }
+  return Array.from(byName.values());
+}
+
+export function readAllProjects() {
+  try {
+    let base = [...INITIAL_PROJECTS];
+    if (fs.existsSync(CUSTOM_PROJECTS_FILE)) {
+      const raw = fs.readFileSync(CUSTOM_PROJECTS_FILE, 'utf8');
+      const custom = JSON.parse(raw);
+      if (Array.isArray(custom) && custom.length > 0) base = custom;
+    }
+    return base.map((project) => {
+      if (!project.localPath) return project;
+      const detected = scanLocalProjectPackages(project.localPath);
+      if (detected.length === 0) return project;
+      return {
+        ...project,
+        packages: mergePackages(project.packages, detected)
+      };
+    });
+  } catch {
+    return [...INITIAL_PROJECTS];
+  }
+}
+
+export function writeAllProjects(projects) {
+  fs.mkdirSync(path.dirname(CUSTOM_PROJECTS_FILE), { recursive: true });
+  fs.writeFileSync(CUSTOM_PROJECTS_FILE, JSON.stringify(projects, null, 2), 'utf8');
+}
+
+function sendJson(res, status, payload) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-cache'
+  });
+  res.end(JSON.stringify(payload));
+}
+
+function handleLocalDownload(res, projectId) {
+  const projects = readAllProjects();
+  const project = projects.find((p) => p.id === projectId);
+  if (!project || !project.localPath) {
+    sendJson(res, 404, { error: 'Projeto local não encontrado.' });
+    return;
+  }
+
+  const safeDir = resolveSafeLocalProjectPath(project.localPath);
+  if (!safeDir || !fs.existsSync(safeDir)) {
+    sendJson(res, 403, { error: 'Caminho local inválido ou inacessível.' });
+    return;
+  }
+
+  const safeName = (project.name || 'projeto').replace(/[^a-zA-Z0-9_-]+/g, '-');
+  const tmpZip = path.join(os.tmpdir(), `nauvoo-${safeName}-${Date.now()}.zip`);
+
+  execFile(
+    'powershell',
+    [
+      '-NoProfile',
+      '-Command',
+      `Compress-Archive -Path "${safeDir}\\*" -DestinationPath "${tmpZip}" -Force`
+    ],
+    (err) => {
+      if (err || !fs.existsSync(tmpZip)) {
+        sendJson(res, 500, { error: 'Falha ao gerar arquivo .zip local.' });
+        return;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${safeName}.zip"`
+      });
+      const stream = fs.createReadStream(tmpZip);
+      stream.pipe(res);
+      stream.on('close', () => {
+        fs.unlink(tmpZip, () => {});
+      });
+    }
+  );
+}
+
+export function createServer(rootDir = __dirname) {
+  return http.createServer((req, res) => {
+    const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+
+    if (urlObj.pathname === '/api/projects' && req.method === 'GET') {
+      sendJson(res, 200, readAllProjects());
+      return;
+    }
+
+    if (urlObj.pathname === '/api/projects' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+        if (body.length > 1024 * 1024) req.destroy();
+      });
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(body);
+          if (!Array.isArray(parsed)) {
+            sendJson(res, 400, { error: 'Formato inválido: esperado array de projetos.' });
+            return;
+          }
+          writeAllProjects(parsed);
+          sendJson(res, 200, { ok: true, count: parsed.length });
+        } catch {
+          sendJson(res, 400, { error: 'JSON inválido.' });
+        }
+      });
+      return;
+    }
+
+    if (urlObj.pathname === '/api/download' && req.method === 'GET') {
+      const id = urlObj.searchParams.get('id') || '';
+      handleLocalDownload(res, id);
+      return;
+    }
+
+    const filePath = resolveSafePath(rootDir, req.url);
+    if (!filePath) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Acesso negado');
+      return;
+    }
+
+    fs.readFile(filePath, (err, content) => {
+      if (err) {
+        if (err.code === 'ENOENT') {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Ficheiro não encontrado');
+          return;
+        }
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Erro interno do servidor');
+        return;
+      }
+
+      const ext = path.extname(filePath).toLowerCase();
+      res.writeHead(200, {
+        'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+        'Cache-Control': 'no-cache'
+      });
+      res.end(content);
+    });
+  });
+}
+
+if (process.argv[1] === __filename) {
+  const server = createServer(__dirname);
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log(`NAUVOO ativo localmente em http://localhost:${PORT}`);
+  });
+}
