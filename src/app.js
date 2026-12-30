@@ -117,6 +117,7 @@ async function syncGitHubRepos(username, silent = false) {
     const existing = byRepoUrl.get(key);
     if (existing) {
       existing.stars = gh.stars;
+      if (gh.version) existing.version = gh.version;
       const isGeneric =
         !existing.tagline ||
         existing.tagline.startsWith('Repositório privado no GitHub') ||
@@ -129,7 +130,7 @@ async function syncGitHubRepos(username, silent = false) {
       fresh.push({
         ...gh,
         author: username,
-        version: '1.0.0',
+        version: gh.version || '1.0.0',
         accentColor: '#6366f1',
         category: 'Nossos Projetos',
         status: 'Disponível'

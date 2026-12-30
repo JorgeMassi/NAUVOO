@@ -103,10 +103,11 @@ test('servidor HTTP serve index.html e /api/projects com código 200', async () 
     }).on('error', reject);
   });
 
-  const apiStatus = await new Promise((resolve, reject) => {
+  const projectsData = await new Promise((resolve, reject) => {
     http.get(`http://127.0.0.1:${port}/api/projects`, (res) => {
-      res.resume();
-      resolve(res.statusCode);
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(body) }));
     }).on('error', reject);
   });
 
@@ -128,7 +129,9 @@ test('servidor HTTP serve index.html e /api/projects com código 200', async () 
 
   server.close();
   assert.equal(statusCode, 200);
-  assert.equal(apiStatus, 200);
+  assert.equal(projectsData.status, 200);
+  const nauvooProj = projectsData.json.find((p) => p.id === 'nauvoo-hub');
+  assert.equal(nauvooProj?.version, verData.json.currentVersion);
   assert.equal(verData.status, 200);
   assert.ok(/^\d+\.\d+\.\d+$/.test(verData.json.currentVersion));
   assert.equal(prefData.status, 200);

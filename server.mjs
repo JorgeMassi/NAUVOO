@@ -192,12 +192,28 @@ export function readAllProjects() {
       if (Array.isArray(custom) && custom.length > 0) base = custom;
     }
     return base.map((project) => {
-      if (!project.localPath) return project;
-      const detected = scanLocalProjectPackages(project.localPath);
-      if (detected.length === 0) return project;
+      let next = project;
+      if (next.id === 'nauvoo-hub') {
+        next = { ...next, version: getLocalPackageVersion() };
+      }
+      if (!next.localPath) return next;
+      const safeDir = resolveSafeLocalProjectPath(next.localPath);
+      if (safeDir) {
+        const localPkgPath = path.join(safeDir, 'package.json');
+        if (fs.existsSync(localPkgPath)) {
+          try {
+            const localPkg = JSON.parse(fs.readFileSync(localPkgPath, 'utf8'));
+            if (localPkg?.version) next = { ...next, version: String(localPkg.version) };
+          } catch {
+            // Ignora JSON inválido
+          }
+        }
+      }
+      const detected = scanLocalProjectPackages(next.localPath);
+      if (detected.length === 0) return next;
       return {
-        ...project,
-        packages: mergePackages(project.packages, detected)
+        ...next,
+        packages: mergePackages(next.packages, detected)
       };
     });
   } catch {
@@ -319,7 +335,7 @@ function handleGitHubCliRepos(res, username) {
       '--limit',
       '200',
       '--json',
-      'name,description,url,isPrivate,primaryLanguage,stargazerCount,defaultBranchRef'
+      'name,description,url,isPrivate,primaryLanguage,stargazerCount,defaultBranchRef,latestRelease,pushedAt'
     ],
     { timeout: 10000 },
     (err, stdout) => {
@@ -334,11 +350,13 @@ function handleGitHubCliRepos(res, username) {
           const lang = r.primaryLanguage?.name || (r.isPrivate ? 'Privado' : 'GitHub');
           const isPack = r.name.startsWith('roci-pack-');
           const note = buildRepoNote(r);
+          const releaseTag = r.latestRelease?.tagName ? r.latestRelease.tagName.replace(/^v/i, '') : '';
+          const realVersion = releaseTag || (r.pushedAt ? r.pushedAt.slice(0, 10) : '1.0.0');
           return {
             id: `gh-${safeUser}-${r.name}`,
             name: r.name,
             author: safeUser,
-            version: '1.0.0',
+            version: realVersion,
             accentColor: isPack ? '#8b5cf6' : r.isPrivate ? '#4f6ef7' : '#10b981',
             tagline: note,
             description: note,
