@@ -61,7 +61,14 @@ async function syncGitHubRepos(username, silent = false) {
     const existing = byRepoUrl.get(key);
     if (existing) {
       existing.stars = gh.stars;
-      if (!existing.description && gh.description) existing.description = gh.description;
+      const isGeneric =
+        !existing.tagline ||
+        existing.tagline.startsWith('Repositório privado no GitHub') ||
+        existing.tagline.startsWith('Repositório público no GitHub');
+      if (isGeneric && gh.tagline) {
+        existing.tagline = gh.tagline;
+        existing.description = gh.description || gh.tagline;
+      }
     } else {
       fresh.push({
         ...gh,

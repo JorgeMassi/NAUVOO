@@ -242,6 +242,35 @@ function findGhExecutable() {
   return null;
 }
 
+const REPO_NOTES = {
+  NexOps: 'Plataforma de gestão operacional, fluxos de trabalho e automação NexOps.',
+  'roci-pack-tailscale': 'Pacote Roci para estado e gestão de rede VPN Tailscale.',
+  'roci-pack-secretaria-uatlantica': 'Pacote Roci para integração com serviços da Secretaria da UAtlântica.',
+  'roci-pack-nexops': 'Pacote Roci para consulta e ações rápidas ligadas ao NexOps.',
+  'roci-pack-mail-outlook': 'Pacote Roci para leitura e triagem de e-mails no Outlook.',
+  'roci-pack-liveup': 'Pacote Roci para monitorização e atualizações em tempo real (LiveUp).',
+  'roci-pack-calendar': 'Pacote Roci para agenda, eventos e lembretes de calendário.',
+  'roci-pack-whatsapp': 'Pacote Roci para mensagens e notificações via WhatsApp.',
+  'roci-pack-teams': 'Pacote Roci para integração com equipas e chats do Microsoft Teams.'
+};
+
+function buildRepoNote(repo) {
+  if (repo.description && repo.description.trim()) {
+    return repo.description.trim();
+  }
+  if (REPO_NOTES[repo.name]) {
+    return REPO_NOTES[repo.name];
+  }
+  if (repo.name.startsWith('roci-pack-')) {
+    const feature = repo.name.replace(/^roci-pack-/, '').replace(/-/g, ' ');
+    return `Pacote Roci para integração e automação com ${feature}.`;
+  }
+  const lang = repo.primaryLanguage?.name;
+  return lang
+    ? `Projeto ${repo.name} desenvolvido em ${lang} (${repo.isPrivate ? 'privado' : 'público'}).`
+    : `Repositório ${repo.isPrivate ? 'privado' : 'público'} de JorgeMassi no GitHub.`;
+}
+
 function handleGitHubCliRepos(res, username) {
   const safeUser = (username || 'JorgeMassi').replace(/[^a-zA-Z0-9-]/g, '');
   const ghExe = findGhExecutable();
@@ -273,14 +302,15 @@ function handleGitHubCliRepos(res, username) {
           const branch = r.defaultBranchRef?.name || 'main';
           const lang = r.primaryLanguage?.name || (r.isPrivate ? 'Privado' : 'GitHub');
           const isPack = r.name.startsWith('roci-pack-');
+          const note = buildRepoNote(r);
           return {
             id: `gh-${safeUser}-${r.name}`,
             name: r.name,
             author: safeUser,
             version: '1.0.0',
             accentColor: isPack ? '#8b5cf6' : r.isPrivate ? '#4f6ef7' : '#10b981',
-            tagline: r.description || (r.isPrivate ? 'Repositório privado no GitHub.' : 'Repositório público no GitHub.'),
-            description: r.description || `Repositório ${r.isPrivate ? 'privado' : 'público'} de ${safeUser} no GitHub.`,
+            tagline: note,
+            description: note,
             category: 'Nossos Projetos',
             status: 'Disponível',
             isOurs: true,
