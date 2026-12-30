@@ -491,6 +491,35 @@ function setupEvents() {
     applyTheme(current === 'dark' ? 'light' : 'dark');
   });
 
+  document.getElementById('btn-check-update').addEventListener('click', async () => {
+    const btn = document.getElementById('btn-check-update');
+    btn.disabled = true;
+    btn.textContent = 'A verificar...';
+    try {
+      const verRes = await fetch('/api/version');
+      let versionMsg = 'Versão local verificada';
+      if (verRes.ok) {
+        const ver = await verRes.json();
+        if (ver.updateAvailable) {
+          const updRes = await fetch('/api/self-update', { method: 'POST' });
+          const upd = updRes.ok ? await updRes.json() : {};
+          versionMsg = `NAUVOO v${upd.currentVersion || ver.currentVersion} atualizado (${upd.localCommit || ver.remoteCommit})`;
+        } else {
+          versionMsg = `NAUVOO v${ver.currentVersion}${ver.localCommit ? ` (${ver.localCommit})` : ''} já está na versão mais recente`;
+        }
+      }
+      await loadProjectsFromServer();
+      await syncGitHubRepos('JorgeMassi', true);
+      render();
+      showToast(`${versionMsg}. Repositórios Git verificados.`);
+    } catch {
+      showToast('Não foi possível verificar atualizações neste momento.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Atualizar NAUVOO';
+    }
+  });
+
   document.getElementById('btn-sync-toggle').addEventListener('click', () => {
     document.getElementById('sync-bar').classList.toggle('hidden');
   });

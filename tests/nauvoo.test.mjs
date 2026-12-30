@@ -103,7 +103,17 @@ test('servidor HTTP serve index.html e /api/projects com código 200', async () 
     }).on('error', reject);
   });
 
+  const verData = await new Promise((resolve, reject) => {
+    http.get(`http://127.0.0.1:${port}/api/version`, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(body) }));
+    }).on('error', reject);
+  });
+
   server.close();
   assert.equal(statusCode, 200);
   assert.equal(apiStatus, 200);
+  assert.equal(verData.status, 200);
+  assert.equal(verData.json.currentVersion, '1.0.0');
 });

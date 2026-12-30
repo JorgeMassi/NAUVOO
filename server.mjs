@@ -10,6 +10,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 4173);
 const SCRATCH_ROOT = path.resolve(__dirname, '..');
+const SOURCE_REPO_DIR = fs.existsSync(path.join(__dirname, '.git'))
+  ? __dirname
+  : 'C:\\Users\\massi\\.gemini\\antigravity\\scratch\\NAUVOO';
 const DATA_DIR = process.env.NAUVOO_DATA_DIR
   ? path.resolve(process.env.NAUVOO_DATA_DIR)
   : path.join(__dirname, 'data');
@@ -301,9 +304,86 @@ function handleGitHubCliRepos(res, username) {
   );
 }
 
+function getLocalPackageVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+    return pkg.version || '1.0.0';
+  } catch {
+    return '1.0.0';
+  }
+}
+
+function execAsync(cmd, args, cwd) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { cwd, timeout: 12000 }, (err, stdout, stderr) => {
+      resolve({ ok: !err, stdout: (stdout || '').trim(), stderr: (stderr || '').trim() });
+    });
+  });
+}
+
+async function handleVersionCheck(res) {
+  const currentVersion = getLocalPackageVersion();
+  const hasGit = fs.existsSync(path.join(SOURCE_REPO_DIR, '.git'));
+  let localCommit = '';
+  let remoteCommit = '';
+  let updateAvailable = false;
+
+  if (hasGit) {
+    const localRes = await execAsync('git', ['rev-parse', '--short', 'HEAD'], SOURCE_REPO_DIR);
+    localCommit = localRes.ok ? localRes.stdout : '';
+
+    const remoteRes = await execAsync('git', ['ls-remote', 'origin', 'refs/heads/main'], SOURCE_REPO_DIR);
+    if (remoteRes.ok && remoteRes.stdout) {
+      remoteCommit = remoteRes.stdout.split(/\s+/)[0].slice(0, 7);
+      if (localCommit && remoteCommit && localCommit !== remoteCommit) {
+        updateAvailable = true;
+      }
+    }
+  }
+
+  sendJson(res, 200, {
+    currentVersion,
+    localCommit,
+    remoteCommit,
+    updateAvailable
+  });
+}
+
+async function handleSelfUpdate(res) {
+  const currentVersion = getLocalPackageVersion();
+  const hasGit = fs.existsSync(path.join(SOURCE_REPO_DIR, '.git'));
+  if (!hasGit) {
+    sendJson(res, 200, {
+      updated: false,
+      currentVersion,
+      message: 'Repositório fonte local não encontrado.'
+    });
+    return;
+  }
+
+  const pullRes = await execAsync('git', ['pull', '--ff-only', 'origin', 'main'], SOURCE_REPO_DIR);
+  const headRes = await execAsync('git', ['rev-parse', '--short', 'HEAD'], SOURCE_REPO_DIR);
+  sendJson(res, 200, {
+    updated: pullRes.ok,
+    currentVersion: getLocalPackageVersion(),
+    localCommit: headRes.ok ? headRes.stdout : '',
+    output: pullRes.stdout || pullRes.stderr || 'Atualização concluída.'
+  });
+}
+
 export function createServer(rootDir = __dirname) {
   return http.createServer((req, res) => {
     const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+
+    if (urlObj.pathname === '/api/version' && req.method === 'GET') {
+      handleVersionCheck(res);
+      return;
+    }
+
+    if (urlObj.pathname === '/api/self-update' && req.method === 'POST') {
+      handleSelfUpdate(res);
+      return;
+    }
 
     if (urlObj.pathname === '/api/github/repos' && req.method === 'GET') {
       const user = urlObj.searchParams.get('user') || 'JorgeMassi';
