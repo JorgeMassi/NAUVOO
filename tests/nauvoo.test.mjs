@@ -16,6 +16,7 @@ import {
   resolveSafeLocalProjectPath,
   scanLocalProjectPackages
 } from '../server.mjs';
+import { resolveProjectLogo } from '../src/utils/icons.js';
 
 const __dirname = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -75,6 +76,12 @@ test('resolveSafePath bloqueia path traversal', () => {
 test('resolveSafeLocalProjectPath permite apenas pastas dentro de scratch', () => {
   assert.equal(resolveSafeLocalProjectPath('C:/Windows/System32'), null);
   assert.ok(resolveSafeLocalProjectPath('C:/Users/massi/.gemini/antigravity/scratch/NAUVOO'));
+});
+
+test('resolveProjectLogo devolve logótipo SVG distinto para projetos conhecidos', () => {
+  assert.ok(resolveProjectLogo('NAUVOO').svg?.includes('<svg'));
+  assert.ok(resolveProjectLogo('roci-pack-whatsapp').svg?.includes('<svg'));
+  assert.ok(resolveProjectLogo('ironvault').svg?.includes('<svg'));
 });
 
 test('scanLocalProjectPackages deteta dependências reais de package.json', () => {

@@ -1,5 +1,6 @@
 import { INITIAL_PROJECTS } from './data/projects.js';
 import { buildGitHubDownloadUrl, fetchGitHubUserRepos } from './utils/github.js';
+import { resolveProjectLogo } from './utils/icons.js';
 
 const STORAGE_KEY = 'nauvoo_custom_projects_v2';
 const THEME_KEY = 'nauvoo_theme_v1';
@@ -225,6 +226,28 @@ function getIconInitials(name) {
   return clean.slice(0, 2).toUpperCase();
 }
 
+function renderAppIcon(name, accentColor, iconUrl) {
+  const resolved = resolveProjectLogo(name);
+  const bg = accentColor || resolved.color || '#4f6ef7';
+  const initials = getIconInitials(name);
+  const svgInner = resolved.svg ? `<span class="app-icon-svg">${resolved.svg}</span>` : escapeHtml(initials);
+
+  if (iconUrl) {
+    return `
+      <div class="app-icon" style="background: linear-gradient(135deg, ${escapeHtml(bg)}, #0f172a);">
+        <img class="app-icon-img" src="${escapeHtml(iconUrl)}" alt="${escapeHtml(name)}" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='grid';" />
+        <span class="app-icon-fallback" style="display:none;">${svgInner}</span>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="app-icon" style="background: linear-gradient(135deg, ${escapeHtml(bg)}, #0f172a);">
+      ${svgInner}
+    </div>
+  `;
+}
+
 function renderPackagesView() {
   const container = document.getElementById('projects-container');
   const emptyState = document.getElementById('empty-state');
@@ -241,7 +264,6 @@ function renderPackagesView() {
   emptyState.classList.add('hidden');
   container.innerHTML = items
     .map((pkg) => {
-      const initials = getIconInitials(pkg.name);
       const openBtn = pkg.url
         ? `<a class="btn-card-action" href="${escapeHtml(pkg.url)}" target="_blank" rel="noopener noreferrer">Abrir Package</a>`
         : `<button class="btn-card-action" type="button" data-open-app-id="${escapeHtml(pkg.appId)}">Ver Aplicação</button>`;
@@ -249,9 +271,7 @@ function renderPackagesView() {
       return `
         <article class="app-card">
           <div class="app-card-top">
-            <div class="app-icon" style="background: linear-gradient(135deg, ${escapeHtml(pkg.appColor)}, #1e293b);">
-              ${escapeHtml(initials)}
-            </div>
+            ${renderAppIcon(pkg.name, pkg.appColor, '')}
             <div class="app-head-info">
               <h3 class="app-name" title="${escapeHtml(pkg.name)}">${escapeHtml(pkg.name)}</h3>
               <p class="app-tagline">${escapeHtml(pkg.kind || 'Package')} · Aplicação: ${escapeHtml(pkg.appName)}</p>
@@ -302,8 +322,8 @@ function renderProjects() {
   emptyState.classList.add('hidden');
   container.innerHTML = items
     .map((p) => {
-      const initials = getIconInitials(p.name);
-      const color = p.accentColor || '#4f6ef7';
+      const resolvedLogo = resolveProjectLogo(p.name);
+      const color = resolvedLogo.color || p.accentColor || '#4f6ef7';
       const author = p.author || (p.isOurs ? 'Jorge Massi' : 'Comunidade');
       const versionText = p.version || '1.0.0';
       const isInstalled = p.status === 'Instalado' || p.status === 'Ativo' || p.status === 'Local';
@@ -327,9 +347,7 @@ function renderProjects() {
       return `
         <article class="app-card">
           <div class="app-card-top">
-            <div class="app-icon" style="background: linear-gradient(135deg, ${escapeHtml(color)}, #1e293b);">
-              ${escapeHtml(initials)}
-            </div>
+            ${renderAppIcon(p.name, color, p.iconUrl)}
             <div class="app-head-info">
               <h3 class="app-name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</h3>
               <p class="app-tagline" title="${escapeHtml(p.tagline)}">${escapeHtml(p.tagline)}</p>

@@ -392,6 +392,27 @@ body {
   color: #ffffff;
   letter-spacing: -0.02em;
   border: 1px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.app-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.app-icon-svg,
+.app-icon-fallback {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+
+.app-icon-svg svg {
+  width: 28px;
+  height: 28px;
 }
 
 .app-head-info {
