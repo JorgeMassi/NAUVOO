@@ -75,7 +75,7 @@ test('resolveSafePath bloqueia path traversal', () => {
 
 test('resolveSafeLocalProjectPath permite apenas pastas dentro de scratch', () => {
   assert.equal(resolveSafeLocalProjectPath('C:/Windows/System32'), null);
-  assert.ok(resolveSafeLocalProjectPath('C:/Users/massi/.gemini/antigravity/scratch/NAUVOO'));
+  assert.ok(resolveSafeLocalProjectPath(__dirname));
 });
 
 test('resolveProjectLogo devolve logótipo SVG distinto para projetos conhecidos', () => {
