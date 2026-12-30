@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 $subject = 'CN=Jorge Massi (NAUVOO Local)'
 $cert = Get-ChildItem -Path 'Cert:\CurrentUser\My' -CodeSigningCert |
@@ -17,19 +17,28 @@ if (-not $cert) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-$targets = @(
+$distTargets = @(
   (Join-Path $root 'dist\win-unpacked\NAUVOO.exe'),
   (Join-Path $root 'dist\NAUVOO Setup 1.0.0.exe'),
-  (Join-Path $root 'dist\NAUVOO 1.0.0.exe'),
-  (Join-Path $env:LOCALAPPDATA 'Programs\nauvoo\NAUVOO.exe')
+  (Join-Path $root 'dist\NAUVOO 1.0.0.exe')
 )
 
-foreach ($target in $targets) {
+foreach ($target in $distTargets) {
   if (Test-Path $target) {
     $sig = Set-AuthenticodeSignature -FilePath $target -Certificate $cert
     Write-Output "$target => $($sig.Status)"
     if ($sig.Status -ne 'Valid') {
       throw "Falha na assinatura de $target ($($sig.Status))"
     }
+  }
+}
+
+$installedExe = Join-Path $env:LOCALAPPDATA 'Programs\nauvoo\NAUVOO.exe'
+if (Test-Path $installedExe) {
+  try {
+    $sig = Set-AuthenticodeSignature -FilePath $installedExe -Certificate $cert -ErrorAction Stop
+    Write-Output "$installedExe => $($sig.Status)"
+  } catch {
+    Write-Output "$installedExe => Ignorado (aplicação aberta em execução)"
   }
 }
