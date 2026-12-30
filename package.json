@@ -1,6 +1,6 @@
 {
   "name": "nauvoo",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "NAUVOO - Hub Central Didático de Projetos, Repositórios e Referências GitHub",
   "type": "module",
   "main": "electron/main.cjs",

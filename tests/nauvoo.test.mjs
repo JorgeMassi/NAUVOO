@@ -130,7 +130,7 @@ test('servidor HTTP serve index.html e /api/projects com código 200', async () 
   assert.equal(statusCode, 200);
   assert.equal(apiStatus, 200);
   assert.equal(verData.status, 200);
-  assert.equal(verData.json.currentVersion, '1.0.0');
+  assert.ok(/^\d+\.\d+\.\d+$/.test(verData.json.currentVersion));
   assert.equal(prefData.status, 200);
   assert.ok(Array.isArray(prefData.json.accounts));
 });
