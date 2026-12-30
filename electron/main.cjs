@@ -42,7 +42,9 @@ async function createWindow() {
     if (url.startsWith(`http://127.0.0.1:${port}/api/download`)) {
       return { action: 'allow' };
     }
-    shell.openExternal(url);
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+    }
     return { action: 'deny' };
   });
 

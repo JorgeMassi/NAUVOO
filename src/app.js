@@ -80,6 +80,14 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+function safeHref(url) {
+  const trimmed = String(url ?? '').trim();
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/')) {
+    return escapeHtml(trimmed);
+  }
+  return '#';
+}
+
 function loadProjects() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -354,7 +362,7 @@ function renderPackagesView() {
   container.innerHTML = items
     .map((pkg) => {
       const openBtn = pkg.url
-        ? `<a class="btn-card-action" href="${escapeHtml(pkg.url)}" target="_blank" rel="noopener noreferrer">Abrir Package</a>`
+        ? `<a class="btn-card-action" href="${safeHref(pkg.url)}" target="_blank" rel="noopener noreferrer">Abrir Package</a>`
         : `<button class="btn-card-action" type="button" data-open-app-id="${escapeHtml(pkg.appId)}">Ver Aplicação</button>`;
 
       return `
@@ -421,16 +429,16 @@ function renderProjects() {
       const openTarget = p.openUrl || p.repoUrl;
       const primaryAction = isInstalled
         ? openTarget
-          ? `<a class="btn-card-action" href="${escapeHtml(openTarget)}" target="_blank" rel="noopener noreferrer">Abrir</a>`
+          ? `<a class="btn-card-action" href="${safeHref(openTarget)}" target="_blank" rel="noopener noreferrer">Abrir</a>`
           : `<button class="btn-card-action" type="button" data-copy-path="${escapeHtml(p.localPath || '')}">Abrir Pasta</button>`
         : p.downloadUrl
           ? `<span class="app-size-hint">${typeof p.stars === 'number' ? `★ ${p.stars.toLocaleString('pt-PT')}` : '.zip'}</span>
-             <a class="btn-card-action" href="${escapeHtml(p.downloadUrl)}" target="_blank" rel="noopener noreferrer">Instalar / Descarregar</a>`
-          : `<a class="btn-card-action" href="${escapeHtml(p.repoUrl || '#')}" target="_blank" rel="noopener noreferrer">Ver Repositório</a>`;
+             <a class="btn-card-action" href="${safeHref(p.downloadUrl)}" target="_blank" rel="noopener noreferrer">Instalar / Descarregar</a>`
+          : `<a class="btn-card-action" href="${safeHref(p.repoUrl || '#')}" target="_blank" rel="noopener noreferrer">Ver Repositório</a>`;
 
       const secondaryAction =
         isInstalled && p.downloadUrl
-          ? `<a class="btn-card-action" href="${escapeHtml(p.downloadUrl)}" target="_blank" rel="noopener noreferrer">Descarregar .zip</a>`
+          ? `<a class="btn-card-action" href="${safeHref(p.downloadUrl)}" target="_blank" rel="noopener noreferrer">Descarregar .zip</a>`
           : '';
 
       const isHidden = state.hiddenIds.has(p.id);

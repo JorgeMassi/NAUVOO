@@ -1,0 +1,48 @@
+# .coderabbit.yaml — Configuração CodeRabbit 2.x para o NAUVOO
+version: "2"
+language: "pt-PT"
+tone_instructions: "Ser conciso e direto. Priorizar segurança (path traversal, XSS, execFile, Electron shell.openExternal), correção e legibilidade."
+
+reviews:
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches: ["main"]
+
+  profile: "chill"
+  request_changes_workflow: false
+  high_level_summary: true
+  commit_message_instructions: "Usar Conventional Commits: feat/fix/chore/ci/docs"
+
+  path_filters:
+    - "!package-lock.json"
+    - "!dist/**"
+    - "!node_modules/**"
+    - "!data/**"
+
+  path_instructions:
+    - path: "server.mjs"
+      instructions: |
+        - Verificar validação de caminhos contra path traversal (resolveSafePath / resolveSafeLocalProjectPath).
+        - Garantir que execFile não recebe argumentos interpolados sem sanitização.
+        - Verificar limites de tamanho de payload em pedidos POST.
+    - path: "electron/**"
+      instructions: |
+        - Garantir contextIsolation: true e nodeIntegration: false.
+        - Validar protocolos (apenas http/https) antes de chamar shell.openExternal.
+    - path: "src/**"
+      instructions: |
+        - Garantir que todo o conteúdo dinâmico em innerHTML usa escapeHtml.
+        - Validar URLs (http/https/relativo) antes de colocar em atributos href.
+    - path: "tests/**"
+      instructions: |
+        - Garantir que os testes não dependem de caminhos absolutos da máquina local do programador.
+
+  instructions: |
+    Prioridades de revisão:
+    1. SEGURANÇA: XSS, path traversal, injeção de comandos, URLs inseguros em href/shell.openExternal
+    2. CORREÇÃO: Bugs lógicos, tratamento de erros em fetch/fs, estados inconsistentes
+    3. MANUTENIBILIDADE: Funções pequenas, sem código morto nem duplicação
+
+chat:
+  auto_reply: true
