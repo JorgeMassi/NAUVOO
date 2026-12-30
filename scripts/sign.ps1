@@ -17,10 +17,11 @@ if (-not $cert) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
+$pkgVersion = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
 $distTargets = @(
   (Join-Path $root 'dist\win-unpacked\NAUVOO.exe'),
-  (Join-Path $root 'dist\NAUVOO Setup 1.0.0.exe'),
-  (Join-Path $root 'dist\NAUVOO 1.0.0.exe')
+  (Join-Path $root "dist\NAUVOO Setup $pkgVersion.exe"),
+  (Join-Path $root "dist\NAUVOO $pkgVersion.exe")
 )
 
 foreach ($target in $distTargets) {

@@ -18,9 +18,10 @@ npm run build:signed
 if ($LASTEXITCODE -ne 0) { throw 'Falha no build ou assinatura.' }
 
 Write-Output '=== [4/4] Verificação dos artefactos em dist/ ==='
+$pkgVersion = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
 $expected = @(
-  (Join-Path $root 'dist\NAUVOO Setup 1.0.0.exe'),
-  (Join-Path $root 'dist\NAUVOO 1.0.0.exe'),
+  (Join-Path $root "dist\NAUVOO Setup $pkgVersion.exe"),
+  (Join-Path $root "dist\NAUVOO $pkgVersion.exe"),
   (Join-Path $root 'dist\win-unpacked\NAUVOO.exe')
 )
 foreach ($item in $expected) {
