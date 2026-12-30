@@ -254,7 +254,7 @@ function handleGitHubCliRepos(res, username) {
       'list',
       safeUser,
       '--limit',
-      '50',
+      '200',
       '--json',
       'name,description,url,isPrivate,primaryLanguage,stargazerCount,defaultBranchRef'
     ],

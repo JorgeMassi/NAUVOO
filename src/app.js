@@ -496,8 +496,18 @@ function setupEvents() {
   });
 
   document.getElementById('btn-refresh').addEventListener('click', async () => {
-    await loadProjectsFromServer();
-    showToast('Catálogo atualizado a partir do armazenamento local.');
+    const btn = document.getElementById('btn-refresh');
+    btn.disabled = true;
+    btn.textContent = 'A atualizar...';
+    try {
+      await loadProjectsFromServer();
+      await syncGitHubRepos('JorgeMassi', false);
+    } catch {
+      showToast('Catálogo local atualizado (GitHub indisponível).');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Atualizar todos';
+    }
   });
 
   document.getElementById('btn-reset-filters').addEventListener('click', () => {
