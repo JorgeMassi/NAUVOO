@@ -227,9 +227,89 @@ function handleLocalDownload(res, projectId) {
   );
 }
 
+function findGhExecutable() {
+  const candidates = [
+    'C:\\Program Files\\GitHub CLI\\gh.exe',
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'GitHub CLI', 'gh.exe'),
+    'gh'
+  ];
+  for (const c of candidates) {
+    if (c === 'gh' || fs.existsSync(c)) return c;
+  }
+  return null;
+}
+
+function handleGitHubCliRepos(res, username) {
+  const safeUser = (username || 'JorgeMassi').replace(/[^a-zA-Z0-9-]/g, '');
+  const ghExe = findGhExecutable();
+  if (!ghExe) {
+    sendJson(res, 404, { error: 'GitHub CLI não encontrado.' });
+    return;
+  }
+
+  execFile(
+    ghExe,
+    [
+      'repo',
+      'list',
+      safeUser,
+      '--limit',
+      '50',
+      '--json',
+      'name,description,url,isPrivate,primaryLanguage,stargazerCount,defaultBranchRef'
+    ],
+    { timeout: 10000 },
+    (err, stdout) => {
+      if (err || !stdout) {
+        sendJson(res, 502, { error: 'Falha ao consultar repositórios via gh CLI.' });
+        return;
+      }
+      try {
+        const repos = JSON.parse(stdout);
+        const mapped = repos.map((r) => {
+          const branch = r.defaultBranchRef?.name || 'main';
+          const lang = r.primaryLanguage?.name || (r.isPrivate ? 'Privado' : 'GitHub');
+          const isPack = r.name.startsWith('roci-pack-');
+          return {
+            id: `gh-${safeUser}-${r.name}`,
+            name: r.name,
+            author: safeUser,
+            version: '1.0.0',
+            accentColor: isPack ? '#8b5cf6' : r.isPrivate ? '#4f6ef7' : '#10b981',
+            tagline: r.description || (r.isPrivate ? 'Repositório privado no GitHub.' : 'Repositório público no GitHub.'),
+            description: r.description || `Repositório ${r.isPrivate ? 'privado' : 'público'} de ${safeUser} no GitHub.`,
+            category: 'Nossos Projetos',
+            status: 'Disponível',
+            isOurs: true,
+            stack: [lang, r.isPrivate ? 'Privado' : 'Público'],
+            repoUrl: r.url,
+            openUrl: r.url,
+            downloadUrl: `${r.url}/archive/refs/heads/${encodeURIComponent(branch)}.zip`,
+            defaultBranch: branch,
+            localPath: '',
+            stars: typeof r.stargazerCount === 'number' ? r.stargazerCount : null,
+            packages: [],
+            quickStart: [`git clone ${r.url}.git`, `cd ${r.name}`],
+            didacticNotes: `Sincronizado via GitHub CLI (${safeUser}/${r.name}, branch ${branch}).`
+          };
+        });
+        sendJson(res, 200, mapped);
+      } catch {
+        sendJson(res, 500, { error: 'Resposta inválida do GitHub CLI.' });
+      }
+    }
+  );
+}
+
 export function createServer(rootDir = __dirname) {
   return http.createServer((req, res) => {
     const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+
+    if (urlObj.pathname === '/api/github/repos' && req.method === 'GET') {
+      const user = urlObj.searchParams.get('user') || 'JorgeMassi';
+      handleGitHubCliRepos(res, user);
+      return;
+    }
 
     if (urlObj.pathname === '/api/projects' && req.method === 'GET') {
       sendJson(res, 200, readAllProjects());

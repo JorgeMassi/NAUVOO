@@ -18,7 +18,7 @@ export const INITIAL_PROJECTS = [
     status: 'Instalado',
     isOurs: true,
     stack: ['HTML5', 'CSS3', 'ES Modules', 'Electron'],
-    repoUrl: '',
+    repoUrl: 'https://github.com/JorgeMassi/NAUVOO',
     openUrl: 'http://localhost:4173',
     downloadUrl: '/api/download?id=nauvoo-hub',
     defaultBranch: 'main',

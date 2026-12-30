@@ -36,6 +36,54 @@ function loadProjects() {
   }
 }
 
+async function syncGitHubRepos(username, silent = false) {
+  let ghProjects = null;
+  try {
+    const localRes = await fetch(`/api/github/repos?user=${encodeURIComponent(username)}`);
+    if (localRes.ok) {
+      ghProjects = await localRes.json();
+    }
+  } catch {
+    // Fallback para API pública
+  }
+  if (!Array.isArray(ghProjects)) {
+    ghProjects = await fetchGitHubUserRepos(username);
+  }
+  const byRepoUrl = new Map(
+    state.projects
+      .filter((p) => p.repoUrl)
+      .map((p) => [p.repoUrl.toLowerCase(), p])
+  );
+
+  const fresh = [];
+  for (const gh of ghProjects) {
+    const key = (gh.repoUrl || '').toLowerCase();
+    const existing = byRepoUrl.get(key);
+    if (existing) {
+      existing.stars = gh.stars;
+      if (!existing.description && gh.description) existing.description = gh.description;
+    } else {
+      fresh.push({
+        ...gh,
+        author: username,
+        version: '1.0.0',
+        accentColor: '#6366f1',
+        category: 'Nossos Projetos',
+        status: 'Disponível'
+      });
+    }
+  }
+
+  if (fresh.length > 0 || !silent) {
+    state.projects = [...fresh, ...state.projects];
+    saveProjects(state.projects);
+    render();
+  }
+  if (!silent) {
+    showToast(`${fresh.length} novos repositórios importados de "${username}".`);
+  }
+}
+
 async function loadProjectsFromServer() {
   try {
     const res = await fetch('/api/projects');
@@ -50,6 +98,8 @@ async function loadProjectsFromServer() {
   } catch {
     // Fallback para localStorage fora do servidor local
   }
+  // Sincroniza automaticamente os repositórios públicos de JorgeMassi no arranque
+  syncGitHubRepos('JorgeMassi', true).catch(() => {});
 }
 
 function saveProjects(projects) {
@@ -554,22 +604,7 @@ function setupEvents() {
     btn.textContent = 'A sincronizar...';
 
     try {
-      const ghProjects = await fetchGitHubUserRepos(username);
-      const existingRepos = new Set(state.projects.map((p) => (p.repoUrl || '').toLowerCase()));
-      const fresh = ghProjects
-        .filter((p) => !existingRepos.has((p.repoUrl || '').toLowerCase()))
-        .map((p) => ({
-          ...p,
-          author: username,
-          version: '1.0.0',
-          accentColor: '#6366f1',
-          category: 'Nossos Projetos',
-          status: 'Disponível'
-        }));
-      state.projects = [...fresh, ...state.projects];
-      saveProjects(state.projects);
-      showToast(`${fresh.length} novos repositórios importados de "${username}".`);
-      render();
+      await syncGitHubRepos(username, false);
     } catch (err) {
       showToast(err.message || 'Falha ao sincronizar com o GitHub.');
     } finally {
