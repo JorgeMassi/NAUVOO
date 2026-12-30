@@ -440,6 +440,13 @@ body {
   overflow: hidden;
 }
 
+.app-card-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
 .app-menu-btn {
   width: 28px;
   height: 28px;

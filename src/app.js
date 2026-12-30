@@ -4,15 +4,43 @@ import { resolveProjectLogo } from './utils/icons.js';
 
 const STORAGE_KEY = 'nauvoo_custom_projects_v2';
 const THEME_KEY = 'nauvoo_theme_v1';
+const HIDDEN_KEY = 'nauvoo_hidden_ids_v1';
 
 const state = {
   projects: loadProjects(),
+  hiddenIds: loadHiddenIds(),
   activeTab: 'apps',
   category: 'Todos os aplicativos',
   statusFilter: 'Todos',
   search: '',
   view: 'grid'
 };
+
+function loadHiddenIds() {
+  try {
+    const raw = localStorage.getItem(HIDDEN_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveHiddenIds() {
+  localStorage.setItem(HIDDEN_KEY, JSON.stringify(Array.from(state.hiddenIds)));
+}
+
+function toggleHideProject(projectId) {
+  if (state.hiddenIds.has(projectId)) {
+    state.hiddenIds.delete(projectId);
+    showToast('Aplicação reexibida no catálogo.');
+  } else {
+    state.hiddenIds.add(projectId);
+    showToast('Aplicação ocultada. Pode geri-la no filtro "Ocultos".');
+  }
+  saveHiddenIds();
+  render();
+}
 
 let toastTimer = null;
 
@@ -137,13 +165,19 @@ function getCategories() {
 function getFilteredProjects() {
   const q = state.search.trim().toLowerCase();
   return state.projects.filter((project) => {
+    const isHidden = state.hiddenIds.has(project.id);
+    if (state.statusFilter === 'Ocultos') {
+      if (!isHidden) return false;
+    } else {
+      if (isHidden) return false;
+      const matchStatus =
+        state.statusFilter === 'Todos' || project.status === state.statusFilter;
+      if (!matchStatus) return false;
+    }
+
     const matchCategory =
       state.category === 'Todos os aplicativos' || project.category === state.category;
     if (!matchCategory) return false;
-
-    const matchStatus =
-      state.statusFilter === 'Todos' || project.status === state.statusFilter;
-    if (!matchStatus) return false;
 
     if (!q) return true;
     const haystack = [
@@ -344,6 +378,12 @@ function renderProjects() {
           ? `<a class="btn-card-action" href="${escapeHtml(p.downloadUrl)}" target="_blank" rel="noopener noreferrer">Descarregar .zip</a>`
           : '';
 
+      const isHidden = state.hiddenIds.has(p.id);
+      const hideBtnTitle = isHidden ? 'Reexibir aplicação' : 'Ocultar aplicação';
+      const hideIcon = isHidden
+        ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`
+        : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+
       return `
         <article class="app-card">
           <div class="app-card-top">
@@ -352,7 +392,10 @@ function renderProjects() {
               <h3 class="app-name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</h3>
               <p class="app-tagline" title="${escapeHtml(p.tagline)}">${escapeHtml(p.tagline)}</p>
             </div>
-            <button class="app-menu-btn" type="button" data-detail-id="${escapeHtml(p.id)}" title="Detalhes, repositório e guia">···</button>
+            <div class="app-card-controls">
+              <button class="app-menu-btn" type="button" data-toggle-hide="${escapeHtml(p.id)}" title="${hideBtnTitle}" aria-label="${hideBtnTitle}">${hideIcon}</button>
+              <button class="app-menu-btn" type="button" data-detail-id="${escapeHtml(p.id)}" title="Detalhes, repositório e guia">···</button>
+            </div>
           </div>
 
           <div class="app-meta-row">
@@ -368,6 +411,13 @@ function renderProjects() {
       `;
     })
     .join('');
+
+  container.querySelectorAll('[data-toggle-hide]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-toggle-hide');
+      if (id) toggleHideProject(id);
+    });
+  });
 
   container.querySelectorAll('[data-detail-id]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -451,9 +501,17 @@ function openDrawer(project) {
         ${project.repoUrl ? `<a class="btn-card-action" href="${escapeHtml(project.repoUrl)}" target="_blank" rel="noopener noreferrer">Repositório</a>` : ''}
         ${project.openUrl ? `<a class="btn-card-action" href="${escapeHtml(project.openUrl)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}
         ${project.downloadUrl ? `<a class="btn-card-action" href="${escapeHtml(project.downloadUrl)}" target="_blank" rel="noopener noreferrer">Descarregar .zip</a>` : ''}
+        <button class="btn-card-action" type="button" id="drawer-toggle-hide">
+          ${state.hiddenIds.has(project.id) ? 'Reexibir no catálogo' : 'Ocultar do catálogo'}
+        </button>
       </div>
     </div>
   `;
+
+  document.getElementById('drawer-toggle-hide')?.addEventListener('click', () => {
+    toggleHideProject(project.id);
+    closeDrawer();
+  });
 
   drawer.classList.remove('hidden');
   drawer.setAttribute('aria-hidden', 'false');
@@ -481,7 +539,13 @@ function applyTheme(theme) {
   localStorage.setItem(THEME_KEY, theme);
 }
 
+function updateHiddenCounter() {
+  const opt = document.querySelector('#status-filter option[value="Ocultos"]');
+  if (opt) opt.textContent = `Ocultos (${state.hiddenIds.size})`;
+}
+
 function render() {
+  updateHiddenCounter();
   renderCategoryFilters();
   renderProjects();
 }
