@@ -5,16 +5,43 @@ import { resolveProjectLogo } from './utils/icons.js';
 const STORAGE_KEY = 'nauvoo_custom_projects_v2';
 const THEME_KEY = 'nauvoo_theme_v1';
 const HIDDEN_KEY = 'nauvoo_hidden_ids_v1';
+const ACCOUNTS_KEY = 'nauvoo_accounts_v1';
 
 const state = {
   projects: loadProjects(),
   hiddenIds: loadHiddenIds(),
+  accounts: loadAccounts(),
+  autoSync: true,
   activeTab: 'apps',
   category: 'Todos os aplicativos',
   statusFilter: 'Todos',
   search: '',
   view: 'grid'
 };
+
+function loadAccounts() {
+  try {
+    const raw = localStorage.getItem(ACCOUNTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : ['JorgeMassi'];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : ['JorgeMassi'];
+  } catch {
+    return ['JorgeMassi'];
+  }
+}
+
+function savePreferences() {
+  localStorage.setItem(HIDDEN_KEY, JSON.stringify(Array.from(state.hiddenIds)));
+  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.accounts));
+  fetch('/api/preferences', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      accounts: state.accounts,
+      autoSync: state.autoSync,
+      hiddenIds: Array.from(state.hiddenIds)
+    })
+  }).catch(() => {});
+}
 
 function loadHiddenIds() {
   try {
@@ -27,7 +54,7 @@ function loadHiddenIds() {
 }
 
 function saveHiddenIds() {
-  localStorage.setItem(HIDDEN_KEY, JSON.stringify(Array.from(state.hiddenIds)));
+  savePreferences();
 }
 
 function toggleHideProject(projectId) {
@@ -120,7 +147,33 @@ async function syncGitHubRepos(username, silent = false) {
   }
 }
 
+async function syncAllAccounts(silent = false) {
+  for (const acc of state.accounts) {
+    await syncGitHubRepos(acc, silent);
+  }
+}
+
 async function loadProjectsFromServer() {
+  try {
+    const prefRes = await fetch('/api/preferences');
+    if (prefRes.ok) {
+      const prefs = await prefRes.json();
+      if (Array.isArray(prefs.accounts) && prefs.accounts.length > 0) {
+        state.accounts = prefs.accounts;
+        localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(state.accounts));
+      }
+      if (Array.isArray(prefs.hiddenIds) && prefs.hiddenIds.length > 0) {
+        state.hiddenIds = new Set([...state.hiddenIds, ...prefs.hiddenIds]);
+        localStorage.setItem(HIDDEN_KEY, JSON.stringify(Array.from(state.hiddenIds)));
+      }
+      if (typeof prefs.autoSync === 'boolean') {
+        state.autoSync = prefs.autoSync;
+      }
+    }
+  } catch {
+    // Ignora se aberto fora do servidor local
+  }
+
   try {
     const res = await fetch('/api/projects');
     if (res.ok) {
@@ -134,8 +187,9 @@ async function loadProjectsFromServer() {
   } catch {
     // Fallback para localStorage fora do servidor local
   }
-  // Sincroniza automaticamente os repositórios públicos de JorgeMassi no arranque
-  syncGitHubRepos('JorgeMassi', true).catch(() => {});
+  if (state.autoSync) {
+    syncAllAccounts(true).catch(() => {});
+  }
 }
 
 function saveProjects(projects) {
@@ -542,6 +596,61 @@ function applyTheme(theme) {
 function updateHiddenCounter() {
   const opt = document.querySelector('#status-filter option[value="Ocultos"]');
   if (opt) opt.textContent = `Ocultos (${state.hiddenIds.size})`;
+  const unhideBtn = document.getElementById('btn-unhide-all');
+  if (unhideBtn) unhideBtn.textContent = `Reexibir ocultos (${state.hiddenIds.size})`;
+}
+
+function renderAccountsSettings() {
+  const list = document.getElementById('accounts-list');
+  if (!list) return;
+  list.innerHTML = state.accounts
+    .map(
+      (acc) => `
+      <span class="account-chip">
+        <span>@${escapeHtml(acc)}</span>
+        ${
+          state.accounts.length > 1
+            ? `<button class="account-remove" type="button" data-remove-account="${escapeHtml(acc)}" title="Remover conta">×</button>`
+            : ''
+        }
+      </span>`
+    )
+    .join('');
+
+  list.querySelectorAll('[data-remove-account]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-remove-account');
+      state.accounts = state.accounts.filter((a) => a !== target);
+      savePreferences();
+      renderAccountsSettings();
+      showToast(`Conta "@${target}" removida.`);
+    });
+  });
+
+  const autoSyncEl = document.getElementById('pref-autosync');
+  if (autoSyncEl) autoSyncEl.checked = state.autoSync;
+}
+
+async function openSettingsModal() {
+  renderAccountsSettings();
+  updateHiddenCounter();
+  toggleModal('settings-modal', true);
+
+  const out = document.getElementById('gh-status-output');
+  if (out) {
+    out.textContent = 'A verificar...';
+    try {
+      const res = await fetch('/api/github/status');
+      if (res.ok) {
+        const data = await res.json();
+        out.textContent = data.output || 'Sem informação.';
+      } else {
+        out.textContent = 'Disponível apenas no servidor local / app desktop.';
+      }
+    } catch {
+      out.textContent = 'Disponível apenas no servidor local / app desktop.';
+    }
+  }
 }
 
 function render() {
@@ -598,7 +707,7 @@ function setupEvents() {
         }
       }
       await loadProjectsFromServer();
-      await syncGitHubRepos('JorgeMassi', true);
+      await syncAllAccounts(true);
       render();
       showToast(`${versionMsg}. Repositórios Git verificados.`);
     } catch {
@@ -619,7 +728,7 @@ function setupEvents() {
     btn.textContent = 'A atualizar...';
     try {
       await loadProjectsFromServer();
-      await syncGitHubRepos('JorgeMassi', false);
+      await syncAllAccounts(false);
     } catch {
       showToast('Catálogo local atualizado (GitHub indisponível).');
     } finally {
@@ -656,6 +765,7 @@ function setupEvents() {
   });
 
   document.getElementById('btn-new-project').addEventListener('click', () => toggleModal('project-modal', true));
+  document.getElementById('btn-settings').addEventListener('click', openSettingsModal);
   document.getElementById('nav-didactic').addEventListener('click', () => toggleModal('didactic-modal', true));
   document.getElementById('toast-close').addEventListener('click', () => {
     document.getElementById('launcher-toast').classList.add('hidden');
@@ -664,6 +774,74 @@ function setupEvents() {
   document.querySelectorAll('[data-close-drawer]').forEach((el) => el.addEventListener('click', closeDrawer));
   document.querySelectorAll('[data-close-modal]').forEach((el) => el.addEventListener('click', () => toggleModal('project-modal', false)));
   document.querySelectorAll('[data-close-didactic]').forEach((el) => el.addEventListener('click', () => toggleModal('didactic-modal', false)));
+  document.querySelectorAll('[data-close-settings]').forEach((el) => el.addEventListener('click', () => toggleModal('settings-modal', false)));
+
+  document.getElementById('add-account-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = document.getElementById('new-account-input');
+    const account = input.value.trim().replace(/^@/, '');
+    if (!account) return;
+    if (!state.accounts.includes(account)) {
+      state.accounts.push(account);
+      savePreferences();
+      renderAccountsSettings();
+    }
+    input.value = '';
+    try {
+      await syncGitHubRepos(account, false);
+    } catch (err) {
+      showToast(err.message || `Não foi possível sincronizar "@${account}".`);
+    }
+  });
+
+  document.getElementById('pref-autosync').addEventListener('change', (e) => {
+    state.autoSync = Boolean(e.target.checked);
+    savePreferences();
+    showToast(state.autoSync ? 'Sincronização automática ativada.' : 'Sincronização automática desativada.');
+  });
+
+  document.getElementById('btn-copy-gh-login').addEventListener('click', async () => {
+    await navigator.clipboard?.writeText('gh auth login');
+    showToast('Comando "gh auth login" copiado para a área de transferência.');
+  });
+
+  document.getElementById('btn-unhide-all').addEventListener('click', () => {
+    state.hiddenIds.clear();
+    savePreferences();
+    if (state.statusFilter === 'Ocultos') {
+      state.statusFilter = 'Todos';
+      document.getElementById('status-filter').value = 'Todos';
+    }
+    render();
+    showToast('Todas as aplicações ocultas foram reexibidas.');
+  });
+
+  document.getElementById('import-json-input').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (!Array.isArray(parsed)) throw new Error('Formato inválido.');
+      state.projects = parsed;
+      saveProjects(state.projects);
+      render();
+      showToast(`${parsed.length} projetos importados de "${file.name}".`);
+    } catch {
+      showToast('Ficheiro JSON inválido para importação.');
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  document.getElementById('btn-reset-catalog').addEventListener('click', () => {
+    state.projects = [...INITIAL_PROJECTS];
+    state.hiddenIds.clear();
+    saveProjects(state.projects);
+    savePreferences();
+    render();
+    showToast('Catálogo inicial reposto.');
+  });
 
   document.getElementById('proj-repo').addEventListener('input', (e) => {
     const downloadInput = document.getElementById('proj-download');
@@ -760,6 +938,7 @@ function setupEvents() {
       closeDrawer();
       toggleModal('project-modal', false);
       toggleModal('didactic-modal', false);
+      toggleModal('settings-modal', false);
     }
   });
 }

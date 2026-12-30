@@ -62,6 +62,12 @@
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
           </svg>
         </button>
+        <button id="btn-settings" class="icon-btn" type="button" title="Definições e Contas" aria-label="Definições">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
         <button id="btn-new-project" class="btn btn-primary btn-sm" type="button">+ Novo</button>
       </div>
     </header>
@@ -232,6 +238,51 @@
           <button class="btn btn-primary btn-sm" type="submit">Guardar</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Modal: Definições & Contas -->
+  <div id="settings-modal" class="modal hidden" aria-hidden="true" role="dialog" aria-labelledby="settings-title">
+    <div class="modal-backdrop" data-close-settings></div>
+    <div class="modal-panel modal-panel-wide">
+      <div class="modal-header">
+        <h2 id="settings-title">Definições &amp; Gestão de Contas</h2>
+        <button class="btn btn-ghost btn-sm" type="button" data-close-settings>Fechar</button>
+      </div>
+      <div class="settings-body">
+        <section class="settings-section">
+          <h3>Contas &amp; Organizações GitHub</h3>
+          <p class="settings-desc">Adicione utilizadores ou organizações do GitHub para sincronizar automaticamente no NAUVOO.</p>
+          <form id="add-account-form" class="settings-inline-form">
+            <input id="new-account-input" type="text" placeholder="Ex: JorgeMassi ou nome-organizacao" autocomplete="off" />
+            <button class="btn btn-primary btn-sm" type="submit">Adicionar Conta</button>
+          </form>
+          <div id="accounts-list" class="accounts-list"></div>
+          <label class="checkbox-row">
+            <input id="pref-autosync" type="checkbox" checked />
+            <span>Sincronizar contas automaticamente ao abrir o NAUVOO</span>
+          </label>
+          <div class="gh-status-box">
+            <div class="gh-status-head">
+              <span>Estado da sessão local GitHub CLI (<code>gh</code>)</span>
+              <button id="btn-copy-gh-login" class="btn btn-ghost btn-sm" type="button">Copiar <code>gh auth login</code></button>
+            </div>
+            <pre id="gh-status-output">A verificar...</pre>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Catálogo &amp; Visibilidade</h3>
+          <div class="settings-actions-row">
+            <button id="btn-unhide-all" class="btn btn-secondary btn-sm" type="button">Reexibir ocultos (0)</button>
+            <label class="btn btn-secondary btn-sm file-btn">
+              Importar JSON
+              <input id="import-json-input" type="file" accept=".json,application/json" hidden />
+            </label>
+            <button id="btn-reset-catalog" class="btn btn-ghost btn-sm" type="button">Repor Catálogo Inicial</button>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
 

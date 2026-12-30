@@ -17,6 +17,37 @@ const DATA_DIR = process.env.NAUVOO_DATA_DIR
   ? path.resolve(process.env.NAUVOO_DATA_DIR)
   : path.join(__dirname, 'data');
 const CUSTOM_PROJECTS_FILE = path.join(DATA_DIR, 'custom-projects.json');
+const PREFERENCES_FILE = path.join(DATA_DIR, 'preferences.json');
+
+const DEFAULT_PREFERENCES = {
+  accounts: ['JorgeMassi'],
+  autoSync: true,
+  hiddenIds: [],
+  theme: 'dark',
+  view: 'grid'
+};
+
+export function readPreferences() {
+  try {
+    if (!fs.existsSync(PREFERENCES_FILE)) return { ...DEFAULT_PREFERENCES };
+    const parsed = JSON.parse(fs.readFileSync(PREFERENCES_FILE, 'utf8'));
+    return {
+      ...DEFAULT_PREFERENCES,
+      ...(parsed && typeof parsed === 'object' ? parsed : {}),
+      accounts: Array.isArray(parsed?.accounts) && parsed.accounts.length > 0 ? parsed.accounts : ['JorgeMassi'],
+      hiddenIds: Array.isArray(parsed?.hiddenIds) ? parsed.hiddenIds : []
+    };
+  } catch {
+    return { ...DEFAULT_PREFERENCES };
+  }
+}
+
+export function writePreferences(prefs) {
+  fs.mkdirSync(path.dirname(PREFERENCES_FILE), { recursive: true });
+  const merged = { ...readPreferences(), ...(prefs || {}) };
+  fs.writeFileSync(PREFERENCES_FILE, JSON.stringify(merged, null, 2), 'utf8');
+  return merged;
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -404,6 +435,45 @@ async function handleSelfUpdate(res) {
 export function createServer(rootDir = __dirname) {
   return http.createServer((req, res) => {
     const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+
+    if (urlObj.pathname === '/api/preferences' && req.method === 'GET') {
+      sendJson(res, 200, readPreferences());
+      return;
+    }
+
+    if (urlObj.pathname === '/api/preferences' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+        if (body.length > 256 * 1024) req.destroy();
+      });
+      req.on('end', () => {
+        try {
+          const parsed = JSON.parse(body);
+          const saved = writePreferences(parsed);
+          sendJson(res, 200, saved);
+        } catch {
+          sendJson(res, 400, { error: 'JSON inválido.' });
+        }
+      });
+      return;
+    }
+
+    if (urlObj.pathname === '/api/github/status' && req.method === 'GET') {
+      const ghExe = findGhExecutable();
+      if (!ghExe) {
+        sendJson(res, 200, { installed: false, output: 'GitHub CLI (gh) não instalado.' });
+        return;
+      }
+      execAsync(ghExe, ['auth', 'status'], __dirname).then((result) => {
+        sendJson(res, 200, {
+          installed: true,
+          authenticated: result.ok,
+          output: result.stdout || result.stderr || 'Sessão ativa.'
+        });
+      });
+      return;
+    }
 
     if (urlObj.pathname === '/api/version' && req.method === 'GET') {
       handleVersionCheck(res);
