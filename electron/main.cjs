@@ -59,6 +59,7 @@ app.whenReady().then(createWindow);
 
 app.on('window-all-closed', () => {
   if (httpServer) {
+    httpServer.closeAllConnections?.();
     httpServer.close();
     httpServer = null;
   }

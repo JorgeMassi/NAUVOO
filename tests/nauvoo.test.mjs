@@ -127,6 +127,12 @@ test('servidor HTTP serve index.html e /api/projects com código 200', async () 
     }).on('error', reject);
   });
 
+  const invalidPost = await fetch(`http://127.0.0.1:${port}/api/projects`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify([{ bad: true }])
+  });
+
   server.close();
   assert.equal(statusCode, 200);
   assert.equal(projectsData.status, 200);
@@ -136,4 +142,5 @@ test('servidor HTTP serve index.html e /api/projects com código 200', async () 
   assert.ok(/^\d+\.\d+\.\d+$/.test(verData.json.currentVersion));
   assert.equal(prefData.status, 200);
   assert.ok(Array.isArray(prefData.json.accounts));
+  assert.equal(invalidPost.status, 400);
 });

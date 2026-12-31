@@ -178,13 +178,25 @@ async function syncGitHubRepos(username, silent = false) {
   }
 }
 
+let isSyncing = false;
+
 async function syncAllAccounts(silent = false) {
-  for (const acc of state.accounts) {
-    await syncGitHubRepos(acc, silent);
+  if (isSyncing) return;
+  isSyncing = true;
+  try {
+    for (const acc of state.accounts) {
+      try {
+        await syncGitHubRepos(acc, silent);
+      } catch (err) {
+        if (!silent) showToast(err.message || `Falha ao sincronizar "@${acc}".`);
+      }
+    }
+  } finally {
+    isSyncing = false;
   }
 }
 
-async function loadProjectsFromServer() {
+async function loadProjectsFromServer(skipAutoSync = false) {
   try {
     const prefRes = await fetch('/api/preferences');
     if (prefRes.ok) {
@@ -218,8 +230,8 @@ async function loadProjectsFromServer() {
   } catch {
     // Fallback para localStorage fora do servidor local
   }
-  if (state.autoSync) {
-    syncAllAccounts(true).catch(() => {});
+  if (state.autoSync && !skipAutoSync) {
+    await syncAllAccounts(true);
   }
 }
 
@@ -564,7 +576,7 @@ function openDrawer(project) {
               ${packagesList
                 .map((pkg) =>
                   pkg.url
-                    ? `<a class="stack-tag" href="${escapeHtml(pkg.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(pkg.name)}@${escapeHtml(pkg.version || 'latest')}</a>`
+                    ? `<a class="stack-tag" href="${safeHref(pkg.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(pkg.name)}@${escapeHtml(pkg.version || 'latest')}</a>`
                     : `<span class="stack-tag">${escapeHtml(pkg.name)}@${escapeHtml(pkg.version || 'latest')}</span>`
                 )
                 .join('')}
@@ -595,9 +607,9 @@ function openDrawer(project) {
     <div class="drawer-section">
       <h3>Ligações Diretas</h3>
       <div class="app-card-actions">
-        ${project.repoUrl ? `<a class="btn-card-action" href="${escapeHtml(project.repoUrl)}" target="_blank" rel="noopener noreferrer">Repositório</a>` : ''}
-        ${project.openUrl ? `<a class="btn-card-action" href="${escapeHtml(project.openUrl)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}
-        ${project.downloadUrl ? `<a class="btn-card-action" href="${escapeHtml(project.downloadUrl)}" target="_blank" rel="noopener noreferrer">Descarregar .zip</a>` : ''}
+        ${project.repoUrl ? `<a class="btn-card-action" href="${safeHref(project.repoUrl)}" target="_blank" rel="noopener noreferrer">Repositório</a>` : ''}
+        ${project.openUrl ? `<a class="btn-card-action" href="${safeHref(project.openUrl)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}
+        ${project.downloadUrl ? `<a class="btn-card-action" href="${safeHref(project.downloadUrl)}" target="_blank" rel="noopener noreferrer">Descarregar .zip</a>` : ''}
         <button class="btn-card-action" type="button" id="drawer-toggle-hide">
           ${state.hiddenIds.has(project.id) ? 'Reexibir no catálogo' : 'Ocultar do catálogo'}
         </button>
@@ -754,7 +766,7 @@ function setupEvents() {
           versionMsg = `NAUVOO v${ver.currentVersion}${ver.localCommit ? ` (${ver.localCommit})` : ''} já está na versão mais recente`;
         }
       }
-      await loadProjectsFromServer();
+      await loadProjectsFromServer(true);
       await syncAllAccounts(true);
       render();
       showToast(`${versionMsg}. Repositórios Git verificados.`);
@@ -775,7 +787,7 @@ function setupEvents() {
     btn.disabled = true;
     btn.textContent = 'A atualizar...';
     try {
-      await loadProjectsFromServer();
+      await loadProjectsFromServer(true);
       await syncAllAccounts(false);
     } catch {
       showToast('Catálogo local atualizado (GitHub indisponível).');

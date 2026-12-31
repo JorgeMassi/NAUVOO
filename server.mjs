@@ -10,9 +10,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 4173);
 const SCRATCH_ROOT = path.resolve(__dirname, '..');
-const SOURCE_REPO_DIR = fs.existsSync(path.join(__dirname, '.git'))
-  ? __dirname
-  : 'C:\\Users\\massi\\.gemini\\antigravity\\scratch\\NAUVOO';
+const SOURCE_REPO_DIR = process.env.NAUVOO_REPO_DIR
+  ? path.resolve(process.env.NAUVOO_REPO_DIR)
+  : fs.existsSync(path.join(__dirname, '.git'))
+    ? __dirname
+    : path.join(os.homedir(), '.gemini', 'antigravity', 'scratch', 'NAUVOO');
 const DATA_DIR = process.env.NAUVOO_DATA_DIR
   ? path.resolve(process.env.NAUVOO_DATA_DIR)
   : path.join(__dirname, 'data');
@@ -183,6 +185,17 @@ function mergePackages(manualPackages, detectedPackages) {
   return Array.from(byName.values());
 }
 
+const pkgScanCache = new Map();
+
+function getCachedLocalPackages(localPath) {
+  const now = Date.now();
+  const cached = pkgScanCache.get(localPath);
+  if (cached && now - cached.ts < 15000) return cached.pkgs;
+  const pkgs = scanLocalProjectPackages(localPath);
+  pkgScanCache.set(localPath, { ts: now, pkgs });
+  return pkgs;
+}
+
 export function readAllProjects() {
   try {
     let base = [...INITIAL_PROJECTS];
@@ -209,7 +222,7 @@ export function readAllProjects() {
           }
         }
       }
-      const detected = scanLocalProjectPackages(next.localPath);
+      const detected = getCachedLocalPackages(next.localPath);
       if (detected.length === 0) return next;
       return {
         ...next,
@@ -258,21 +271,27 @@ function handleLocalDownload(res, projectId) {
       '-Command',
       `Get-ChildItem -LiteralPath '${safeDir.replace(/'/g, "''")}' -Force | Where-Object { $_.Name -notin @('node_modules', '.git', 'dist') } | Compress-Archive -DestinationPath '${tmpZip.replace(/'/g, "''")}' -Force`
     ],
+    { timeout: 30000 },
     (err) => {
       if (err || !fs.existsSync(tmpZip)) {
+        fs.unlink(tmpZip, () => {});
         sendJson(res, 500, { error: 'Falha ao gerar arquivo .zip local.' });
         return;
       }
 
+      const cleanup = () => fs.unlink(tmpZip, () => {});
       res.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Disposition': `attachment; filename="${safeName}.zip"`
       });
       const stream = fs.createReadStream(tmpZip);
-      stream.pipe(res);
-      stream.on('close', () => {
-        fs.unlink(tmpZip, () => {});
+      stream.on('error', () => {
+        cleanup();
+        if (!res.headersSent) sendJson(res, 500, { error: 'Erro ao ler .zip.' });
+        else res.destroy();
       });
+      res.on('close', cleanup);
+      stream.pipe(res);
     }
   );
 }
@@ -450,6 +469,28 @@ async function handleSelfUpdate(res) {
   });
 }
 
+function readJsonBody(req, res, maxBytes, onValid) {
+  let body = '';
+  let aborted = false;
+  req.on('data', (chunk) => {
+    if (aborted) return;
+    body += chunk;
+    if (body.length > maxBytes) {
+      aborted = true;
+      sendJson(res, 413, { error: 'Payload demasiado grande.' });
+      req.destroy();
+    }
+  });
+  req.on('end', () => {
+    if (aborted) return;
+    try {
+      onValid(JSON.parse(body));
+    } catch {
+      sendJson(res, 400, { error: 'JSON inválido.' });
+    }
+  });
+}
+
 export function createServer(rootDir = __dirname) {
   return http.createServer((req, res) => {
     const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
@@ -460,19 +501,9 @@ export function createServer(rootDir = __dirname) {
     }
 
     if (urlObj.pathname === '/api/preferences' && req.method === 'POST') {
-      let body = '';
-      req.on('data', (chunk) => {
-        body += chunk;
-        if (body.length > 256 * 1024) req.destroy();
-      });
-      req.on('end', () => {
-        try {
-          const parsed = JSON.parse(body);
-          const saved = writePreferences(parsed);
-          sendJson(res, 200, saved);
-        } catch {
-          sendJson(res, 400, { error: 'JSON inválido.' });
-        }
+      readJsonBody(req, res, 256 * 1024, (parsed) => {
+        const saved = writePreferences(parsed);
+        sendJson(res, 200, saved);
       });
       return;
     }
@@ -515,23 +546,13 @@ export function createServer(rootDir = __dirname) {
     }
 
     if (urlObj.pathname === '/api/projects' && req.method === 'POST') {
-      let body = '';
-      req.on('data', (chunk) => {
-        body += chunk;
-        if (body.length > 1024 * 1024) req.destroy();
-      });
-      req.on('end', () => {
-        try {
-          const parsed = JSON.parse(body);
-          if (!Array.isArray(parsed)) {
-            sendJson(res, 400, { error: 'Formato inválido: esperado array de projetos.' });
-            return;
-          }
-          writeAllProjects(parsed);
-          sendJson(res, 200, { ok: true, count: parsed.length });
-        } catch {
-          sendJson(res, 400, { error: 'JSON inválido.' });
+      readJsonBody(req, res, 1024 * 1024, (parsed) => {
+        if (!Array.isArray(parsed) || parsed.some((p) => !p || typeof p.id !== 'string' || typeof p.name !== 'string')) {
+          sendJson(res, 400, { error: 'Formato inválido: cada projeto requer id e name.' });
+          return;
         }
+        writeAllProjects(parsed);
+        sendJson(res, 200, { ok: true, count: parsed.length });
       });
       return;
     }
