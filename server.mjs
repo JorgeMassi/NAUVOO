@@ -256,7 +256,7 @@ function handleLocalDownload(res, projectId) {
     [
       '-NoProfile',
       '-Command',
-      `Compress-Archive -Path "${safeDir}\\*" -DestinationPath "${tmpZip}" -Force`
+      `Get-ChildItem -LiteralPath '${safeDir.replace(/'/g, "''")}' -Force | Where-Object { $_.Name -notin @('node_modules', '.git', 'dist') } | Compress-Archive -DestinationPath '${tmpZip.replace(/'/g, "''")}' -Force`
     ],
     (err) => {
       if (err || !fs.existsSync(tmpZip)) {

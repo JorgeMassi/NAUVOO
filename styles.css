@@ -260,6 +260,12 @@ body {
   cursor: pointer;
 }
 
+.items-count {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 0 4px;
+}
+
 .filter-right {
   display: flex;
   align-items: center;

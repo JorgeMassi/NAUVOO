@@ -15,6 +15,7 @@ const state = {
   activeTab: 'apps',
   category: 'Todos os aplicativos',
   statusFilter: 'Todos',
+  sortBy: 'default',
   search: '',
   view: 'grid'
 };
@@ -148,6 +149,27 @@ async function syncGitHubRepos(username, silent = false) {
 
   if (fresh.length > 0 || !silent) {
     state.projects = [...fresh, ...state.projects];
+  }
+
+  // Agrupa automaticamente repositórios roci-pack-* dentro dos packages do projeto roci
+  const rociProject = state.projects.find((p) => p.name.toLowerCase() === 'roci');
+  if (rociProject) {
+    const packRepos = state.projects.filter((p) => p.name.startsWith('roci-pack-'));
+    if (packRepos.length > 0) {
+      const existingPkgs = new Map((rociProject.packages || []).map((pkg) => [pkg.name, pkg]));
+      for (const pack of packRepos) {
+        existingPkgs.set(pack.name, {
+          name: pack.name,
+          version: pack.version || '1.0.0',
+          kind: 'Roci Pack (GitHub)',
+          url: pack.repoUrl || ''
+        });
+      }
+      rociProject.packages = Array.from(existingPkgs.values());
+    }
+  }
+
+  if (fresh.length > 0 || !silent) {
     saveProjects(state.projects);
     render();
   }
@@ -227,7 +249,7 @@ function getCategories() {
 
 function getFilteredProjects() {
   const q = state.search.trim().toLowerCase();
-  return state.projects.filter((project) => {
+  const filtered = state.projects.filter((project) => {
     const isHidden = state.hiddenIds.has(project.id);
     if (state.statusFilter === 'Ocultos') {
       if (!isHidden) return false;
@@ -255,6 +277,14 @@ function getFilteredProjects() {
       .toLowerCase();
     return haystack.includes(q);
   });
+
+  if (state.sortBy === 'name') {
+    return [...filtered].sort((a, b) => a.name.localeCompare(b.name, 'pt'));
+  }
+  if (state.sortBy === 'stars') {
+    return [...filtered].sort((a, b) => (b.stars || 0) - (a.stars || 0));
+  }
+  return filtered;
 }
 
 function getAllPackages() {
@@ -349,6 +379,8 @@ function renderPackagesView() {
   const container = document.getElementById('projects-container');
   const emptyState = document.getElementById('empty-state');
   const items = getFilteredPackages();
+  const countEl = document.getElementById('items-count');
+  if (countEl) countEl.textContent = `${items.length} ${items.length === 1 ? 'package' : 'packages'}`;
 
   container.className = state.view === 'grid' ? 'apps-grid' : 'apps-list';
 
@@ -407,6 +439,8 @@ function renderProjects() {
   const container = document.getElementById('projects-container');
   const emptyState = document.getElementById('empty-state');
   const items = getFilteredProjects();
+  const countEl = document.getElementById('items-count');
+  if (countEl) countEl.textContent = `${items.length} ${items.length === 1 ? 'item' : 'itens'}`;
 
   container.className = state.view === 'grid' ? 'apps-grid' : 'apps-list';
 
@@ -676,6 +710,11 @@ function setupEvents() {
 
   document.getElementById('status-filter').addEventListener('change', (e) => {
     state.statusFilter = e.target.value;
+    renderProjects();
+  });
+
+  document.getElementById('sort-filter').addEventListener('change', (e) => {
+    state.sortBy = e.target.value;
     renderProjects();
   });
 
