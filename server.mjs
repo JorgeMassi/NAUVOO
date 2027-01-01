@@ -196,6 +196,62 @@ function getCachedLocalPackages(localPath) {
   return pkgs;
 }
 
+function discoverLocalScratchProjects(existingProjects) {
+  if (!fs.existsSync(SCRATCH_ROOT)) return [];
+  const existingPaths = new Set(
+    existingProjects
+      .filter((p) => p.localPath)
+      .map((p) => path.resolve(p.localPath).toLowerCase())
+  );
+  const discovered = [];
+  try {
+    const entries = fs.readdirSync(SCRATCH_ROOT, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const fullDir = path.join(SCRATCH_ROOT, entry.name);
+      if (existingPaths.has(fullDir.toLowerCase())) continue;
+
+      let version = '1.0.0';
+      let tagline = `Projeto local encontrado em ${entry.name}.`;
+      const stack = ['Local'];
+      const pkgPath = path.join(fullDir, 'package.json');
+      if (fs.existsSync(pkgPath)) {
+        try {
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+          if (pkg.version) version = String(pkg.version);
+          if (pkg.description) tagline = String(pkg.description);
+          stack.push('Node.js');
+        } catch { /* ignore */ }
+      }
+
+      const id = `local-${entry.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}`;
+      discovered.push({
+        id,
+        name: entry.name,
+        author: 'Jorge Massi',
+        version,
+        accentColor: '#10b981',
+        tagline,
+        description: tagline,
+        category: 'Nossos Projetos',
+        status: 'Instalado',
+        isOurs: true,
+        stack,
+        repoUrl: '',
+        openUrl: '',
+        downloadUrl: `/api/download?id=${encodeURIComponent(id)}`,
+        defaultBranch: 'main',
+        localPath: fullDir.replace(/\\/g, '/'),
+        stars: null,
+        packages: getCachedLocalPackages(fullDir),
+        quickStart: [`cd ${fullDir.replace(/\\/g, '/')}`],
+        didacticNotes: `Detetado automaticamente na pasta ${SCRATCH_ROOT}.`
+      });
+    }
+  } catch { /* ignore */ }
+  return discovered;
+}
+
 export function readAllProjects() {
   try {
     let base = [...INITIAL_PROJECTS];
@@ -204,6 +260,8 @@ export function readAllProjects() {
       const custom = JSON.parse(raw);
       if (Array.isArray(custom) && custom.length > 0) base = custom;
     }
+    const discovered = discoverLocalScratchProjects(base);
+    base = [...base, ...discovered];
     return base.map((project) => {
       let next = project;
       if (next.id === 'nauvoo-hub') {
@@ -425,6 +483,9 @@ async function handleVersionCheck(res) {
   let localCommit = '';
   let remoteCommit = '';
   let updateAvailable = false;
+  let latestReleaseTag = '';
+  let latestReleaseUrl = '';
+  let releaseAvailable = false;
 
   if (hasGit) {
     const localRes = await execAsync('git', ['rev-parse', '--short', 'HEAD'], SOURCE_REPO_DIR);
@@ -439,12 +500,60 @@ async function handleVersionCheck(res) {
     }
   }
 
+  const ghExe = findGhExecutable();
+  if (ghExe) {
+    const relRes = await execAsync(ghExe, ['release', 'view', '--repo', 'JorgeMassi/NAUVOO', '--json', 'tagName,url'], SOURCE_REPO_DIR);
+    if (relRes.ok && relRes.stdout) {
+      try {
+        const rel = JSON.parse(relRes.stdout);
+        latestReleaseTag = (rel.tagName || '').replace(/^v/i, '');
+        latestReleaseUrl = rel.url || '';
+        if (latestReleaseTag && latestReleaseTag !== currentVersion) {
+          releaseAvailable = true;
+        }
+      } catch { /* ignore */ }
+    }
+  }
+
   sendJson(res, 200, {
     currentVersion,
     localCommit,
     remoteCommit,
-    updateAvailable
+    updateAvailable,
+    latestReleaseTag,
+    latestReleaseUrl,
+    releaseAvailable
   });
+}
+
+function handleOpenLocal(res, projectId, mode) {
+  const projects = readAllProjects();
+  const project = projects.find((p) => p.id === projectId);
+  if (!project || !project.localPath) {
+    sendJson(res, 404, { error: 'Projeto local não encontrado.' });
+    return;
+  }
+  const safeDir = resolveSafeLocalProjectPath(project.localPath);
+  if (!safeDir || !fs.existsSync(safeDir)) {
+    sendJson(res, 403, { error: 'Caminho local inválido ou inacessível.' });
+    return;
+  }
+
+  if (mode === 'vscode') {
+    const codeCandidates = [
+      path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Microsoft VS Code', 'bin', 'code.cmd'),
+      'C:\\Program Files\\Microsoft VS Code\\bin\\code.cmd'
+    ];
+    const codeBin = codeCandidates.find((c) => fs.existsSync(c));
+    if (codeBin) {
+      execFile('cmd.exe', ['/c', codeBin, safeDir], { timeout: 5000 }, () => {});
+      sendJson(res, 200, { ok: true, mode: 'vscode' });
+      return;
+    }
+  }
+
+  execFile('explorer.exe', [safeDir], { timeout: 5000 }, () => {});
+  sendJson(res, 200, { ok: true, mode: 'explorer' });
 }
 
 async function handleSelfUpdate(res) {
@@ -560,6 +669,13 @@ export function createServer(rootDir = __dirname) {
     if (urlObj.pathname === '/api/download' && req.method === 'GET') {
       const id = urlObj.searchParams.get('id') || '';
       handleLocalDownload(res, id);
+      return;
+    }
+
+    if (urlObj.pathname === '/api/open-local' && req.method === 'POST') {
+      readJsonBody(req, res, 16 * 1024, (parsed) => {
+        handleOpenLocal(res, String(parsed?.id || ''), String(parsed?.mode || 'explorer'));
+      });
       return;
     }
 

@@ -17,7 +17,8 @@ const state = {
   statusFilter: 'Todos',
   sortBy: 'default',
   search: '',
-  view: 'grid'
+  view: 'grid',
+  editingProjectId: null
 };
 
 function loadAccounts() {
@@ -610,12 +611,63 @@ function openDrawer(project) {
         ${project.repoUrl ? `<a class="btn-card-action" href="${safeHref(project.repoUrl)}" target="_blank" rel="noopener noreferrer">Repositório</a>` : ''}
         ${project.openUrl ? `<a class="btn-card-action" href="${safeHref(project.openUrl)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}
         ${project.downloadUrl ? `<a class="btn-card-action" href="${safeHref(project.downloadUrl)}" target="_blank" rel="noopener noreferrer">Descarregar .zip</a>` : ''}
+      </div>
+    </div>
+    ${
+      project.localPath
+        ? `<div class="drawer-section">
+            <h3>Ações Locais</h3>
+            <div class="app-card-actions">
+              <button class="btn-card-action" type="button" id="drawer-open-explorer">Abrir Pasta</button>
+              <button class="btn-card-action" type="button" id="drawer-open-vscode">Abrir no VS Code</button>
+            </div>
+          </div>`
+        : ''
+    }
+    <div class="drawer-section">
+      <h3>Gerir Aplicação</h3>
+      <div class="app-card-actions">
+        <button class="btn-card-action" type="button" id="drawer-edit-project">Editar</button>
         <button class="btn-card-action" type="button" id="drawer-toggle-hide">
-          ${state.hiddenIds.has(project.id) ? 'Reexibir no catálogo' : 'Ocultar do catálogo'}
+          ${state.hiddenIds.has(project.id) ? 'Reexibir no catálogo' : 'Ocultar'}
         </button>
+        <button class="btn-card-action" type="button" id="drawer-delete-project">Remover</button>
       </div>
     </div>
   `;
+
+  document.getElementById('drawer-open-explorer')?.addEventListener('click', async () => {
+    await fetch('/api/open-local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: project.id, mode: 'explorer' })
+    });
+    showToast(`Pasta aberta: ${project.name}`);
+  });
+
+  document.getElementById('drawer-open-vscode')?.addEventListener('click', async () => {
+    await fetch('/api/open-local', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: project.id, mode: 'vscode' })
+    });
+    showToast(`A abrir "${project.name}" no VS Code...`);
+  });
+
+  document.getElementById('drawer-edit-project')?.addEventListener('click', () => {
+    closeDrawer();
+    openProjectModalForEdit(project);
+  });
+
+  document.getElementById('drawer-delete-project')?.addEventListener('click', () => {
+    state.projects = state.projects.filter((item) => item.id !== project.id);
+    state.hiddenIds.delete(project.id);
+    saveProjects(state.projects);
+    savePreferences();
+    closeDrawer();
+    render();
+    showToast(`"${project.name}" removido do catálogo.`);
+  });
 
   document.getElementById('drawer-toggle-hide')?.addEventListener('click', () => {
     toggleHideProject(project.id);
@@ -624,6 +676,35 @@ function openDrawer(project) {
 
   drawer.classList.remove('hidden');
   drawer.setAttribute('aria-hidden', 'false');
+}
+
+function openProjectModalForCreate() {
+  state.editingProjectId = null;
+  const form = document.getElementById('new-project-form');
+  form.reset();
+  document.getElementById('modal-title').textContent = 'Adicionar Aplicação ao NAUVOO';
+  toggleModal('project-modal', true);
+}
+
+function openProjectModalForEdit(project) {
+  state.editingProjectId = project.id;
+  const form = document.getElementById('new-project-form');
+  document.getElementById('modal-title').textContent = `Editar ${project.name}`;
+  form.name.value = project.name || '';
+  form.author.value = project.author || 'Jorge Massi';
+  form.tagline.value = project.tagline || '';
+  form.category.value = project.category || 'Nossos Projetos';
+  form.status.value = project.status || 'Instalado';
+  form.repoUrl.value = project.repoUrl || '';
+  form.openUrl.value = project.openUrl || '';
+  form.downloadUrl.value = project.downloadUrl || '';
+  form.version.value = project.version || '1.0.0';
+  form.localPath.value = project.localPath || '';
+  form.stack.value = (project.stack || []).join(', ');
+  form.packages.value = (project.packages || [])
+    .map((p) => `${p.name}@${p.version || 'latest'}`)
+    .join(', ');
+  toggleModal('project-modal', true);
 }
 
 function closeDrawer() {
@@ -758,7 +839,10 @@ function setupEvents() {
       let versionMsg = 'Versão local verificada';
       if (verRes.ok) {
         const ver = await verRes.json();
-        if (ver.updateAvailable) {
+        if (ver.releaseAvailable && ver.latestReleaseUrl) {
+          versionMsg = `Nova Release v${ver.latestReleaseTag} disponível no GitHub`;
+          window.open(ver.latestReleaseUrl, '_blank', 'noopener,noreferrer');
+        } else if (ver.updateAvailable) {
           const updRes = await fetch('/api/self-update', { method: 'POST' });
           const upd = updRes.ok ? await updRes.json() : {};
           versionMsg = `NAUVOO v${upd.currentVersion || ver.currentVersion} atualizado (${upd.localCommit || ver.remoteCommit})`;
@@ -824,7 +908,7 @@ function setupEvents() {
     render();
   });
 
-  document.getElementById('btn-new-project').addEventListener('click', () => toggleModal('project-modal', true));
+  document.getElementById('btn-new-project').addEventListener('click', openProjectModalForCreate);
   document.getElementById('btn-settings').addEventListener('click', openSettingsModal);
   document.getElementById('nav-didactic').addEventListener('click', () => toggleModal('didactic-modal', true));
   document.getElementById('toast-close').addEventListener('click', () => {
@@ -931,12 +1015,17 @@ function setupEvents() {
         return { name, version, kind: 'Package', url: '' };
       });
 
-    const newProject = {
-      id: `custom-${Date.now()}`,
+    const existing = state.editingProjectId
+      ? state.projects.find((p) => p.id === state.editingProjectId)
+      : null;
+
+    const projectData = {
+      ...(existing || {}),
+      id: existing ? existing.id : `custom-${Date.now()}`,
       name: form.name.value.trim(),
       author: form.author.value.trim() || 'Jorge Massi',
       version: form.version.value.trim() || '1.0.0',
-      accentColor: '#4f6ef7',
+      accentColor: existing?.accentColor || '#4f6ef7',
       tagline: form.tagline.value.trim(),
       description: form.tagline.value.trim(),
       category: form.category.value,
@@ -947,18 +1036,25 @@ function setupEvents() {
       repoUrl,
       openUrl: form.openUrl.value.trim() || repoUrl,
       downloadUrl,
-      defaultBranch: 'main',
+      defaultBranch: existing?.defaultBranch || 'main',
       localPath: form.localPath.value.trim(),
-      stars: null,
-      quickStart: repoUrl ? [`git clone ${repoUrl}.git`] : [],
-      didacticNotes: 'Adicionado manualmente através do NAUVOO Launcher.'
+      stars: existing?.stars ?? null,
+      quickStart: existing?.quickStart?.length ? existing.quickStart : repoUrl ? [`git clone ${repoUrl}.git`] : [],
+      didacticNotes: existing?.didacticNotes || 'Adicionado manualmente através do NAUVOO Launcher.'
     };
 
-    state.projects = [newProject, ...state.projects];
+    if (existing) {
+      state.projects = state.projects.map((p) => (p.id === existing.id ? projectData : p));
+      showToast(`"${projectData.name}" atualizado.`);
+    } else {
+      state.projects = [projectData, ...state.projects];
+      showToast(`"${projectData.name}" adicionado ao NAUVOO.`);
+    }
+
+    state.editingProjectId = null;
     saveProjects(state.projects);
     form.reset();
     toggleModal('project-modal', false);
-    showToast(`"${newProject.name}" adicionado ao NAUVOO.`);
     render();
   });
 

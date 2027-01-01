@@ -133,6 +133,12 @@ test('servidor HTTP serve index.html e /api/projects com código 200', async () 
     body: JSON.stringify([{ bad: true }])
   });
 
+  const openMissing = await fetch(`http://127.0.0.1:${port}/api/open-local`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: 'nao-existe', mode: 'explorer' })
+  });
+
   server.close();
   assert.equal(statusCode, 200);
   assert.equal(projectsData.status, 200);
@@ -143,4 +149,5 @@ test('servidor HTTP serve index.html e /api/projects com código 200', async () 
   assert.equal(prefData.status, 200);
   assert.ok(Array.isArray(prefData.json.accounts));
   assert.equal(invalidPost.status, 400);
+  assert.equal(openMissing.status, 404);
 });
