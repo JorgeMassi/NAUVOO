@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.mjs",
     "app": "electron .",
-    "build:exe": "electron-builder --win",
+    "build:exe": "electron-builder --win --dir && npm run sign && electron-builder --win --prepackaged dist/win-unpacked",
     "sign": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sign.ps1",
     "build:signed": "npm run build:exe && npm run sign",
     "ci": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci.ps1",
