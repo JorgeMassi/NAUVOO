@@ -11,6 +11,7 @@ const state = {
   projects: loadProjects(),
   hiddenIds: loadHiddenIds(),
   accounts: loadAccounts(),
+  installedById: {},
   autoSync: true,
   activeTab: 'apps',
   category: 'Todos os aplicativos',
@@ -231,8 +232,22 @@ async function loadProjectsFromServer(skipAutoSync = false) {
   } catch {
     // Fallback para localStorage fora do servidor local
   }
+  loadInstalledStatus();
   if (state.autoSync && !skipAutoSync) {
     await syncAllAccounts(true);
+  }
+}
+
+async function loadInstalledStatus() {
+  try {
+    const res = await fetch('/api/installed');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!Array.isArray(data)) return;
+    state.installedById = Object.fromEntries(data.map((item) => [item.id, item]));
+    renderProjects();
+  } catch {
+    // Fora do servidor local não há verificação de instalações
   }
 }
 
@@ -511,6 +526,7 @@ function renderProjects() {
           <div class="app-meta-row">
             <span class="app-author">Por <strong>${escapeHtml(author)}</strong></span>
             <span class="app-version">${escapeHtml(versionLabel)} · <span class="app-version-val">${escapeHtml(versionText)}</span></span>
+            ${state.installedById[p.id]?.installed ? '<span class="app-installed-badge">Instalado no PC</span>' : ''}
           </div>
 
           <div class="app-card-actions">
