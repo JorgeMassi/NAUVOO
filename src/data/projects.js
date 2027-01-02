@@ -9,7 +9,7 @@ export const INITIAL_PROJECTS = [
     id: 'nauvoo-hub',
     name: 'NAUVOO',
     author: 'Jorge Massi',
-    version: '1.1.0',
+    version: '1.2.0',
     accentColor: '#3b82f6',
     tagline: 'Hub central local de projetos, repositórios e descargas.',
     description:
