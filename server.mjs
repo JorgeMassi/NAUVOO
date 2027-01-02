@@ -469,6 +469,65 @@ function getLocalPackageVersion() {
   }
 }
 
+const INSTALLED_PROGRAM_REGISTRY_PATHS = [
+  'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',
+  'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',
+  'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'
+];
+const MIN_PREFIX_MATCH_LENGTH = 4;
+
+function normalizeAppName(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+async function listInstalledPrograms() {
+  if (process.platform !== 'win32') {
+    return [];
+  }
+  const paths = INSTALLED_PROGRAM_REGISTRY_PATHS.map((registryPath) => `'${registryPath}'`).join(',');
+  const script = `Get-ItemProperty -Path ${paths} -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName } | Select-Object DisplayName, InstallLocation | ConvertTo-Json -Compress`;
+  const result = await execAsync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], __dirname);
+  if (!result.ok || !result.stdout) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(result.stdout);
+    return (Array.isArray(parsed) ? parsed : [parsed]).map((item) => ({
+      name: item.DisplayName || '',
+      location: item.InstallLocation || ''
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export function detectInstalledApps(projects, installedPrograms, pathExists = fs.existsSync) {
+  const programKeys = installedPrograms
+    .map((program) => normalizeAppName(program.name))
+    .filter(Boolean);
+
+  return projects.map((project) => {
+    const key = normalizeAppName(project.name);
+    const matchedProgram = key
+      ? programKeys.find((programKey) => programKey === key
+        || (key.length >= MIN_PREFIX_MATCH_LENGTH && programKey.startsWith(key)))
+      : undefined;
+    const hasLocalFolder = Boolean(project.localPath) && pathExists(project.localPath);
+
+    return {
+      id: project.id,
+      name: project.name,
+      installed: Boolean(matchedProgram),
+      hasLocalFolder
+    };
+  });
+}
+
+async function handleInstalledCheck(res) {
+  const installedPrograms = await listInstalledPrograms();
+  sendJson(res, 200, detectInstalledApps(readAllProjects(), installedPrograms));
+}
+
 function execAsync(cmd, args, cwd) {
   return new Promise((resolve) => {
     execFile(cmd, args, { cwd, timeout: 12000 }, (err, stdout, stderr) => {
@@ -663,6 +722,11 @@ export function createServer(rootDir = __dirname) {
         writeAllProjects(parsed);
         sendJson(res, 200, { ok: true, count: parsed.length });
       });
+      return;
+    }
+
+    if (urlObj.pathname === '/api/installed' && req.method === 'GET') {
+      handleInstalledCheck(res);
       return;
     }
 

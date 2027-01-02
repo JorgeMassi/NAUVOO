@@ -14,7 +14,8 @@ import {
   createServer,
   resolveSafePath,
   resolveSafeLocalProjectPath,
-  scanLocalProjectPackages
+  scanLocalProjectPackages,
+  detectInstalledApps
 } from '../server.mjs';
 import { resolveProjectLogo } from '../src/utils/icons.js';
 
@@ -89,6 +90,34 @@ test('scanLocalProjectPackages deteta dependências reais de package.json', () =
   const names = detected.map((d) => d.name);
   assert.ok(names.includes('electron'));
   assert.ok(names.includes('electron-builder'));
+});
+
+test('detectInstalledApps marca instalado por nome exato ou prefixo e ignora nomes curtos', () => {
+  const projects = [
+    { id: 'a', name: 'NAUVOO', localPath: 'C:/x/nauvoo' },
+    { id: 'b', name: 'glance', localPath: '' },
+    { id: 'c', name: 'dashy', localPath: '' }
+  ];
+  const programs = [
+    { name: 'NAUVOO 1.1.0', location: '' },
+    { name: 'Glancex', location: '' },
+    { name: 'dash', location: '' }
+  ];
+  const result = detectInstalledApps(projects, programs, () => true);
+  assert.equal(result[0].installed, true);
+  assert.equal(result[0].hasLocalFolder, true);
+  assert.equal(result[1].installed, true);
+  assert.equal(result[2].installed, false);
+});
+
+test('detectInstalledApps indica pasta local ausente sem marcar como instalado', () => {
+  const result = detectInstalledApps(
+    [{ id: 'a', name: 'ia-helpers', localPath: 'C:/nao/existe' }],
+    [],
+    () => false
+  );
+  assert.equal(result[0].installed, false);
+  assert.equal(result[0].hasLocalFolder, false);
 });
 
 test('servidor HTTP serve index.html e /api/projects com código 200', async () => {
